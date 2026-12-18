@@ -150,6 +150,10 @@ vetted library.
 
 HTML pages built in Quill, for `quill web`. See [web.md](web.md).
 
+## unsafe: `Mem`
+
+Raw memory for files that start with `bring unsafe`. See [unsafe.md](unsafe.md).
+
 ## Notes
 
 - `Math`, `Random` and `Stats` are plain class names. If your own code uses the

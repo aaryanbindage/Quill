@@ -672,6 +672,10 @@ Native code is outside what the compiler can check and `bring`/`needs` cannot fe
 it. Read [native.md](native.md) for the caveats, the wrapper tool and `Buffer`, and use
 `quill hood` ([hood.md](hood.md)) to see how each call is converted.
 
+## Raw memory
+
+A file that starts with `bring unsafe` can allocate, read, write and free memory by hand through `Mem`, the way C does. Other files cannot. See [unsafe.md](unsafe.md).
+
 ## Errors
 
 The compiler reports the first error as `file:line: error: message` and exits
