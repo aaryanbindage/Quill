@@ -146,6 +146,10 @@ against side channels such as cache timing, and are much slower than OpenSSL. Th
 fine for learning, tools and moderate-stakes data; for anything critical use a
 vetted library.
 
+## std.web: `Html`, `Element`, `Site`
+
+HTML pages built in Quill, for `quill web`. See [web.md](web.md).
+
 ## Notes
 
 - `Math`, `Random` and `Stats` are plain class names. If your own code uses the

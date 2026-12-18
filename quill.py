@@ -3991,9 +3991,10 @@ def main():
     sp.add_argument("--check", **chk)
     compiler_cmd("emit", "print the LLVM IR")
 
-    import quillwrap, quillhood
+    import quillwrap, quillhood, quillweb
     quillwrap.add_parser(sub)
     quillhood.add_parser(sub)
+    quillweb.add_parser(sub)
     sp = sub.add_parser("new", help="create a project in a new folder")
     sp.add_argument("name")
     sp.add_argument("--lib", action="store_true", help="a library: no start module")
@@ -4023,6 +4024,8 @@ def main():
         sys.exit(quillwrap.run(a))
     if a.cmd == "hood":
         sys.exit(quillhood.run(a))
+    if a.cmd == "web":
+        sys.exit(quillweb.run(a))
     if a.cmd in ("new", "init", "install", "update", "add", "drop", "tree"):
         sys.exit(quillpkg.cli(a.cmd, a))
 
