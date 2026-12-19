@@ -468,7 +468,18 @@ int pthread_mutex_destroy(void *m) { (void)m; return 0; }
 
 static void halt_forever(void) { for (;;) __asm__ volatile("cli; hlt"); }
 
+/* atexit handlers run in reverse order of registration, as in C (the memory checker's
+ * leak report is one). */
+static void (*exit_handlers[32])(void);
+static int exit_count;
+int atexit(void (*fn)(void)) {
+    if (exit_count == 32) return -1;
+    exit_handlers[exit_count++] = fn;
+    return 0;
+}
+
 void exit(int code) {
+    while (exit_count > 0) exit_handlers[--exit_count]();
     static const char msg[] = "\n[quill: kernel finished; halted]\n";
     if (code) {
         char line[48];

@@ -4040,7 +4040,16 @@ done:
   ret void
 }}
 
-@llvm.global_dtors = appending global [1 x {{ i32, ptr, ptr }}] [{{ i32, ptr, ptr }} {{ i32 65535, ptr @quill_check_exit, ptr null }}]
+; the leak report runs at exit. Registered with atexit from a constructor: macOS no longer runs
+; destructors placed in __mod_term_func (llvm.global_dtors), but atexit works everywhere.
+declare i32 @atexit(ptr)
+
+define void @quill_check_init() {{
+  %r = call i32 @atexit(ptr @quill_check_exit)
+  ret void
+}}
+
+@llvm.global_ctors = appending global [1 x {{ i32, ptr, ptr }}] [{{ i32, ptr, ptr }} {{ i32 65535, ptr @quill_check_init, ptr null }}]
 '''
     alloc += "\n".join([
         cstr("@.chk.fmt", "quill check: %s\n"),
@@ -4293,6 +4302,66 @@ def build_cross(ll, out, opt, natives, target, sysroot=None, cc=None):
         return r
 
 
+def sanitizer_works(driver, kind, timeout=5):
+    """Build and run an empty program with -fsanitize=kind. Some toolchain/OS pairs ship a
+    runtime that cannot start (Apple clang 17 on macOS 27: AddressSanitizer hangs in its
+    start-up code, ThreadSanitizer aborts), so a sanitized Quill build would hang too."""
+    with tempfile.TemporaryDirectory() as d:
+        src, exe = os.path.join(d, "probe.c"), os.path.join(d, "probe")
+        with open(src, "w") as f:
+            f.write("int main(void) { return 0; }\n")
+        try:
+            if subprocess.run([*driver, f"-fsanitize={kind}", src, "-o", exe], capture_output=True, timeout=60).returncode:
+                return False
+            return subprocess.run([exe], capture_output=True, timeout=timeout,
+                                  env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"}).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+
+def sanitizer_driver(kind, cpp=False):
+    """The compiler driver for a sanitized build on macOS: the default clang when its
+    sanitizer runtime starts on this system, else Homebrew's LLVM (given the SDK, which it
+    does not find by itself). The answer is cached per compiler and OS version."""
+    import json, platform
+    default = [find_tool("clang++" if cpp else "clang")]
+    if sys.platform != "darwin":
+        return default
+    candidates = [default]
+    sdk = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    for prefix in ("/opt/homebrew/opt/llvm", "/usr/local/opt/llvm"):
+        exe = os.path.join(prefix, "bin", "clang++" if cpp else "clang")
+        if os.path.exists(exe):
+            candidates.append([exe, *(["-isysroot", sdk] if sdk else [])])
+    cache_file = os.path.join(os.path.expanduser("~"), ".cache", "quill", "sanitizers.json")
+    try:
+        with open(cache_file) as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    for driver in candidates:
+        tool = shutil.which(driver[0]) or driver[0]
+        try:
+            stamp = os.stat(os.path.realpath(tool)).st_mtime
+        except OSError:
+            continue
+        key = f"{kind}|{tool}|{stamp}|{platform.mac_ver()[0]}"
+        if key not in cache:
+            cache[key] = sanitizer_works(driver, kind)
+            try:
+                os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+                with open(cache_file, "w") as f:
+                    json.dump(cache, f, indent=1)
+            except OSError:
+                pass
+        if cache[key]:
+            return driver
+    name = {"address": "AddressSanitizer", "thread": "ThreadSanitizer"}[kind]
+    toolchain_error(f"{name} does not work with this clang on macOS {platform.mac_ver()[0]} (its runtime cannot "
+                    "start, so the program would hang or abort). Install Homebrew's LLVM, which Quill uses "
+                    "automatically: `brew install llvm`. Or use --check, Quill's built-in memory checker.")
+
+
 def build(path, out, opt="-O1", keep_ll=False, sanitize=None, natives=None, hood=None, check=False,
           target=None, sysroot=None, cc=None):
     natives = natives if natives is not None else NativeSpec()
@@ -4343,7 +4412,8 @@ def build(path, out, opt="-O1", keep_ll=False, sanitize=None, natives=None, hood
     elif sys.platform == "win32":
         r = build_windows(ll, out, opt, natives)
     else:
-        r = run_tool(["clang++" if natives.cpp else "clang", opt, *flags, "-Wno-override-module", ll,
+        driver = sanitizer_driver(sanitize, natives.cpp) if sanitize else ["clang++" if natives.cpp else "clang"]
+        r = run_tool([*driver, opt, *flags, "-Wno-override-module", ll,
                       *natives.sources, *natives.compile_args(), "-o", out, "-lm", *natives.link_args()])
     if not keep_ll:
         os.unlink(ll)
