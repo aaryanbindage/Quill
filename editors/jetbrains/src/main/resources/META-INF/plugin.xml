@@ -1,0 +1,78 @@
+<idea-plugin>
+    <id>io.github.aaryanbindage.quill</id>
+    <name>Quill</name>
+    <vendor url="https://github.com/aaryanbindage">aaryanbindage</vendor>
+    <description><![CDATA[
+    <p>Support for <a href="https://github.com/aaryanbindage/Quill">Quill</a>, a small statically typed,
+    class-only language with Python-style syntax that compiles to native code through LLVM.</p>
+    <ul>
+      <li>Highlighting, brace matching, commenting, configurable colours</li>
+      <li>The Quill language server (through LSP4IJ): errors as you type, completion, hover,
+          go to definition, symbols, signature help</li>
+      <li>Run, build, memory-checked runs and LLVM IR from the gutter and the <b>Tools | Quill</b> menu</li>
+      <li>Cross compiling to Linux, Windows and macOS on x64, ARM64 or RISC-V</li>
+      <li>Booting programs as bare-metal x86_64 kernels in QEMU (<code>bring std.bare</code>)</li>
+    </ul>
+    <p>The Quill compiler is bundled; Python 3.8+ and clang are needed to build programs.</p>
+    ]]></description>
+    <change-notes><![CDATA[
+    <p>0.1.0: first release.</p>
+    ]]></change-notes>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.redhat.devtools.lsp4ij</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType name="Quill" implementationClass="io.github.aaryanbindage.quill.QuillFileType"
+                  fieldName="INSTANCE" language="Quill" extensions="ql"/>
+        <lang.parserDefinition language="Quill" implementationClass="io.github.aaryanbindage.quill.QuillParserDefinition"/>
+        <lang.syntaxHighlighterFactory language="Quill" implementationClass="io.github.aaryanbindage.quill.QuillSyntaxHighlighterFactory"/>
+        <lang.commenter language="Quill" implementationClass="io.github.aaryanbindage.quill.QuillCommenter"/>
+        <lang.braceMatcher language="Quill" implementationClass="io.github.aaryanbindage.quill.QuillBraceMatcher"/>
+        <lang.quoteHandler language="Quill" implementationClass="io.github.aaryanbindage.quill.QuillQuoteHandler"/>
+        <colorSettingsPage implementation="io.github.aaryanbindage.quill.QuillColorSettingsPage"/>
+        <runLineMarkerContributor language="Quill" implementationClass="io.github.aaryanbindage.quill.QuillRunLineMarker"/>
+        <applicationService serviceImplementation="io.github.aaryanbindage.quill.QuillSettings"/>
+        <applicationConfigurable parentId="tools" instance="io.github.aaryanbindage.quill.QuillConfigurable"
+                                 id="io.github.aaryanbindage.quill.settings" displayName="Quill"/>
+        <notificationGroup id="Quill" displayType="BALLOON"/>
+    </extensions>
+
+    <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
+        <server id="quill" name="Quill" factoryClass="io.github.aaryanbindage.quill.QuillLanguageServerFactory">
+            <description><![CDATA[The Quill language server, built on the compiler's own front end and type checker.]]></description>
+        </server>
+        <languageMapping language="Quill" serverId="quill"/>
+    </extensions>
+
+    <actions>
+        <group id="Quill.Menu" text="Quill" popup="true" icon="/icons/quill.svg">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <action id="Quill.Run" class="io.github.aaryanbindage.quill.QuillRunAction" text="Run File"
+                    description="Compile and run the current Quill file" icon="AllIcons.Actions.Execute">
+                <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift F10"/>
+            </action>
+            <action id="Quill.RunChecked" class="io.github.aaryanbindage.quill.QuillRunCheckedAction" text="Run with Memory Check"
+                    description="Run with Quill's built-in memory checker"/>
+            <action id="Quill.Build" class="io.github.aaryanbindage.quill.QuillBuildAction" text="Build Native Executable"
+                    description="Compile the current file to an executable" icon="AllIcons.Actions.Compile"/>
+            <action id="Quill.BuildFor" class="io.github.aaryanbindage.quill.QuillBuildForAction" text="Cross Compile for Another Platform…"
+                    description="Build for Linux, Windows, macOS or a bare-metal kernel"/>
+            <separator/>
+            <action id="Quill.Boot" class="io.github.aaryanbindage.quill.QuillBootAction" text="Boot as Kernel in QEMU"
+                    description="Build the file as an x86_64 kernel and boot it in QEMU (serial console)"/>
+            <action id="Quill.BootGui" class="io.github.aaryanbindage.quill.QuillBootGuiAction" text="Boot as Kernel in QEMU (VGA Window)"
+                    description="Boot the kernel with the VGA screen in a window"/>
+            <separator/>
+            <action id="Quill.Emit" class="io.github.aaryanbindage.quill.QuillEmitAction" text="Show LLVM IR"
+                    description="Print the LLVM IR the compiler generates"/>
+            <action id="Quill.Hood" class="io.github.aaryanbindage.quill.QuillHoodAction" text="Show What the Compiler Does (hood)"
+                    description="Layouts, reference counting, native calls and build commands"/>
+        </group>
+        <group id="Quill.EditorPopup">
+            <reference ref="Quill.Run"/>
+            <reference ref="Quill.Boot"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="first"/>
+        </group>
+    </actions>
+</idea-plugin>

@@ -4040,7 +4040,16 @@ done:
   ret void
 }}
 
-@llvm.global_dtors = appending global [1 x {{ i32, ptr, ptr }}] [{{ i32, ptr, ptr }} {{ i32 65535, ptr @quill_check_exit, ptr null }}]
+; the leak report runs at exit. Registered with atexit from a constructor: macOS no longer runs
+; destructors placed in __mod_term_func (llvm.global_dtors), but atexit works everywhere.
+declare i32 @atexit(ptr)
+
+define void @quill_check_init() {{
+  %r = call i32 @atexit(ptr @quill_check_exit)
+  ret void
+}}
+
+@llvm.global_ctors = appending global [1 x {{ i32, ptr, ptr }}] [{{ i32, ptr, ptr }} {{ i32 65535, ptr @quill_check_init, ptr null }}]
 '''
     alloc += "\n".join([
         cstr("@.chk.fmt", "quill check: %s\n"),
@@ -4134,8 +4143,236 @@ def build_windows(ll, out, opt, natives):
         return r
 
 
-def build(path, out, opt="-O1", keep_ll=False, sanitize=None, natives=None, hood=None, check=False):
+# ───────────────────────────── targets: bare metal and cross compiling ─────────────────────────────
+
+BOOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "boot")
+BARE_TARGETS = ("x86_64-bare", "bare", "kernel", "x86_64-none", "x86_64-elf", "x86_64-unknown-none",
+                "x86_64-unknown-none-elf")
+BARE_CFLAGS = ["--target=x86_64-unknown-none-elf", "-ffreestanding", "-fno-builtin", "-fno-pic",
+               "-fno-stack-protector", "-mno-red-zone", "-fno-asynchronous-unwind-tables"]
+# Quill's runtime and object layout assume 64-bit pointers and i64 ints.
+CROSS_ARCHES = ("x86_64", "amd64", "aarch64", "arm64", "riscv64", "powerpc64le", "ppc64le", "loongarch64", "s390x")
+
+
+def is_bare(target):
+    return bool(target) and target.lower() in BARE_TARGETS
+
+
+def find_lld():
+    """ld.lld links the bare-metal kernel (Apple's linker cannot write ELF). Homebrew keeps
+    it out of PATH in some setups, so look there too."""
+    for name in ("ld.lld", "ld.lld.exe"):
+        found = shutil.which(name)
+        if found:
+            return found
+    for d in ("/opt/homebrew/opt/lld/bin", "/opt/homebrew/opt/llvm/bin", "/usr/local/opt/lld/bin",
+              "/usr/local/opt/llvm/bin", "/usr/lib/llvm/bin",
+              os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "LLVM", "bin")):
+        for name in ("ld.lld", "ld.lld.exe"):
+            p = os.path.join(d, name)
+            if os.path.exists(p):
+                return p
+    return None
+
+
+def toolchain_error(msg):
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def build_bare(ll, out, opt, natives):
+    """Link the program as a bootable x86_64 kernel: boot/boot.S (Multiboot entry, long
+    mode), boot/rt.c (the freestanding runtime in place of libc) and the program, laid
+    out by boot/kernel.ld. The result boots with QEMU -kernel, GRUB or any Multiboot loader."""
+    lld = find_lld()
+    if not lld:
+        toolchain_error("the bare-metal target needs ld.lld (LLVM's linker). Install it: "
+                        "macOS `brew install lld`, Debian/Ubuntu `sudo apt install lld`, "
+                        "Windows: the LLVM installer from https://github.com/llvm/llvm-project/releases")
+    if natives.cpp:
+        toolchain_error("C++ sources cannot be linked into a bare-metal kernel (there is no C++ runtime); use C")
+    clang = find_tool("clang")
+    with tempfile.TemporaryDirectory() as d:
+        objs = []
+        for src, name in ((os.path.join(BOOT_DIR, "boot.S"), "boot.o"), (os.path.join(BOOT_DIR, "rt.c"), "rt.o")):
+            o = os.path.join(d, name)
+            r = run_tool([clang, *BARE_CFLAGS, "-O2", "-c", src, "-o", o])
+            if r.returncode:
+                return r
+            objs.append(o)
+        prog = os.path.join(d, "prog.o")
+        r = run_tool([clang, *BARE_CFLAGS, opt, "-Wno-override-module", "-c", ll, "-o", prog])
+        if r.returncode:
+            return r
+        objs.append(prog)
+        for i, src in enumerate(natives.sources):
+            o = os.path.join(d, f"native{i}.o")
+            r = run_tool([clang, *BARE_CFLAGS, opt, "-c", src, "-o", o, *natives.compile_args()])
+            if r.returncode:
+                return r
+            objs.append(o)
+        r = run_tool([lld, "-m", "elf_x86_64", "-T", os.path.join(BOOT_DIR, "kernel.ld"), "-nostdlib", "-static",
+                      "--no-pie", "-z", "max-page-size=0x1000", "-z", "noexecstack", *objs, "-o", out])
+        return r
+
+
+def bare_ir(ir):
+    """One CPU, no TLS segment set up: thread-locals become ordinary globals."""
+    return ir.replace(" = thread_local global ", " = global ")
+
+
+def zig_target(triple):
+    """clang-style triple -> zig's arch-os-abi (x86_64-pc-windows-gnu -> x86_64-windows-gnu)."""
+    parts = triple.lower().split("-")
+    arch = {"arm64": "aarch64", "amd64": "x86_64", "ppc64le": "powerpc64le"}.get(parts[0], parts[0])
+    rest = [p for p in parts[1:] if p not in ("unknown", "pc", "apple", "w64", "none")]
+    os_, abi = (rest + [None, None])[:2]
+    if os_ in ("darwin", "macos", "macosx") or (os_ and os_.startswith(("macos", "darwin"))):
+        return f"{arch}-macos"
+    if os_ in ("mingw32", "windows", "win32"):
+        return f"{arch}-windows-{abi if abi in ('gnu', 'msvc') else 'gnu'}"
+    if os_ == "linux":
+        return f"{arch}-linux-{abi or 'gnu'}"
+    return "-".join([arch] + [p for p in (os_, abi) if p])
+
+
+def host_os():
+    return {"darwin": "darwin", "win32": "windows"}.get(sys.platform, "linux" if sys.platform.startswith("linux") else sys.platform)
+
+
+def target_os(triple):
+    t = triple.lower()
+    if "windows" in t or "mingw" in t or "win32" in t:
+        return "windows"
+    if "darwin" in t or "macos" in t or "apple" in t:
+        return "darwin"
+    if "linux" in t:
+        return "linux"
+    return t.split("-")[1] if "-" in t else t
+
+
+def cross_driver(target, sysroot=None, cc=None, cpp=False):
+    """The compiler driver (argv prefix) that builds and links for `target`:
+      --cc zig, or zig on PATH when cross compiling to another OS without a --sysroot:
+          `zig cc -target ...`, which ships libc for Linux (glibc and musl), Windows and macOS;
+      otherwise clang --target=TRIPLE [--sysroot DIR] [-fuse-ld=lld]."""
+    cc = cc or os.environ.get("QUILL_CC")
+    zig = shutil.which("zig")
+    use_zig = (cc == "zig") or (cc is None and zig and not sysroot and target_os(target) != host_os())
+    if use_zig:
+        if not zig:
+            toolchain_error("--cc zig: zig is not on PATH (https://ziglang.org/download/, or `brew install zig`)")
+        return [zig, "c++" if cpp else "cc", "-target", zig_target(target)], "zig"
+    driver = shlex.split(cc) if cc else [find_tool("clang++" if cpp else "clang")]
+    args = [*driver, f"--target={target}"]
+    if sysroot:
+        args.append(f"--sysroot={sysroot}")
+    if target_os(target) != "darwin" or host_os() != "darwin":
+        if find_lld() and target_os(target) != host_os():
+            args.append("-fuse-ld=lld")
+    return args, "clang"
+
+
+def build_cross(ll, out, opt, natives, target, sysroot=None, cc=None):
+    """A hosted program for another OS or CPU. The generated IR is target-neutral for any
+    64-bit little- or big-endian CPU; what changes is the driver, libc and the linker."""
+    arch = target.split("-")[0].lower()
+    if arch not in CROSS_ARCHES:
+        toolchain_error(f"cannot cross compile to {target}: Quill needs a 64-bit CPU "
+                        f"({', '.join(a for a in CROSS_ARCHES if a not in ('amd64', 'ppc64le'))}); "
+                        "for a kernel use --target x86_64-bare")
+    driver, kind = cross_driver(target, sysroot, cc, natives.cpp)
+    windows = target_os(target) == "windows"
+    with tempfile.TemporaryDirectory() as d:
+        srcs = []
+        if windows:
+            shim = os.path.join(d, "shim.c")
+            with open(shim, "w") as f:
+                f.write(WIN_SHIM)
+            srcs.append(shim)
+        exe = out + ".exe" if windows and not out.lower().endswith(".exe") else out
+        libs = ["-lpthread"] if windows else ["-lm", "-lpthread"] if target_os(target) == "linux" else ["-lm"]
+        r = run_tool([*driver, opt, "-Wno-override-module", ll, *srcs, *natives.sources, *natives.compile_args(),
+                      "-o", exe, *libs, *natives.link_args()])
+        r.exe = exe
+        if r.returncode and kind == "clang" and not sysroot and target_os(target) != host_os():
+            r.stderr += (f"\nhint: linking for {target} needs that platform's C library. Pass --sysroot DIR "
+                         "(a copy of the target's /usr and /lib), or install zig (`brew install zig`, "
+                         "https://ziglang.org) and Quill will use `zig cc`, which carries libc for every target.\n")
+        return r
+
+
+def sanitizer_works(driver, kind, timeout=5):
+    """Build and run an empty program with -fsanitize=kind. Some toolchain/OS pairs ship a
+    runtime that cannot start (Apple clang 17 on macOS 27: AddressSanitizer hangs in its
+    start-up code, ThreadSanitizer aborts), so a sanitized Quill build would hang too."""
+    with tempfile.TemporaryDirectory() as d:
+        src, exe = os.path.join(d, "probe.c"), os.path.join(d, "probe")
+        with open(src, "w") as f:
+            f.write("int main(void) { return 0; }\n")
+        try:
+            if subprocess.run([*driver, f"-fsanitize={kind}", src, "-o", exe], capture_output=True, timeout=60).returncode:
+                return False
+            return subprocess.run([exe], capture_output=True, timeout=timeout,
+                                  env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"}).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+
+def sanitizer_driver(kind, cpp=False):
+    """The compiler driver for a sanitized build on macOS: the default clang when its
+    sanitizer runtime starts on this system, else Homebrew's LLVM (given the SDK, which it
+    does not find by itself). The answer is cached per compiler and OS version."""
+    import json, platform
+    default = [find_tool("clang++" if cpp else "clang")]
+    if sys.platform != "darwin":
+        return default
+    candidates = [default]
+    sdk = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    for prefix in ("/opt/homebrew/opt/llvm", "/usr/local/opt/llvm"):
+        exe = os.path.join(prefix, "bin", "clang++" if cpp else "clang")
+        if os.path.exists(exe):
+            candidates.append([exe, *(["-isysroot", sdk] if sdk else [])])
+    cache_file = os.path.join(os.path.expanduser("~"), ".cache", "quill", "sanitizers.json")
+    try:
+        with open(cache_file) as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    for driver in candidates:
+        tool = shutil.which(driver[0]) or driver[0]
+        try:
+            stamp = os.stat(os.path.realpath(tool)).st_mtime
+        except OSError:
+            continue
+        key = f"{kind}|{tool}|{stamp}|{platform.mac_ver()[0]}"
+        if key not in cache:
+            cache[key] = sanitizer_works(driver, kind)
+            try:
+                os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+                with open(cache_file, "w") as f:
+                    json.dump(cache, f, indent=1)
+            except OSError:
+                pass
+        if cache[key]:
+            return driver
+    name = {"address": "AddressSanitizer", "thread": "ThreadSanitizer"}[kind]
+    toolchain_error(f"{name} does not work with this clang on macOS {platform.mac_ver()[0]} (its runtime cannot "
+                    "start, so the program would hang or abort). Install Homebrew's LLVM, which Quill uses "
+                    "automatically: `brew install llvm`. Or use --check, Quill's built-in memory checker.")
+
+
+def build(path, out, opt="-O1", keep_ll=False, sanitize=None, natives=None, hood=None, check=False,
+          target=None, sysroot=None, cc=None):
     natives = natives if natives is not None else NativeSpec()
+    bare = is_bare(target)
+    if target and not bare and sanitize:
+        toolchain_error("--sanitize needs the host's sanitizer runtime and cannot be combined with --target; "
+                        "use --check, which works on every target")
+    if bare and sanitize:
+        toolchain_error("--sanitize is not available on bare metal; use --check")
+    if bare:
+        os.environ.setdefault("QUILL_QUIET_NATIVE", "1")   # std.bare is native by design
     try:
         ir = compile_file(path, natives, hood)
     except CompileError as e:
@@ -4155,20 +4392,28 @@ def build(path, out, opt="-O1", keep_ll=False, sanitize=None, natives=None, hood
         print("note: AddressSanitizer needs the MSVC toolchain, so on Windows --sanitize address uses "
               "Quill's built-in memory checker instead (see docs/check.md)", file=sys.stderr)
         sanitize, check = None, True
-    if sys.platform == "win32":
+    windows_target = target_os(target) == "windows" if target and not bare else sys.platform == "win32"
+    if windows_target:
         ir = ir.replace("define void @quill_console_init() {\n  ret void\n}\n", "declare void @quill_console_init()\n")
     if check:
         ir = add_checks(ir)
     if sanitize:
         ir = mark_sanitize(ir, sanitize)
+    if bare:
+        ir = bare_ir(ir)
     ll = out + ".ll" if keep_ll else tempfile.mktemp(suffix=".ll")
     with open(ll, "w") as f:
         f.write(ir)
     flags = [f"-fsanitize={sanitize}", "-g"] if sanitize else []
-    if sys.platform == "win32":
+    if bare:
+        r = build_bare(ll, out, opt, natives)
+    elif target:
+        r = build_cross(ll, out, opt, natives, target, sysroot, cc)
+    elif sys.platform == "win32":
         r = build_windows(ll, out, opt, natives)
     else:
-        r = run_tool(["clang++" if natives.cpp else "clang", opt, *flags, "-Wno-override-module", ll,
+        driver = sanitizer_driver(sanitize, natives.cpp) if sanitize else ["clang++" if natives.cpp else "clang"]
+        r = run_tool([*driver, opt, *flags, "-Wno-override-module", ll,
                       *natives.sources, *natives.compile_args(), "-o", out, "-lm", *natives.link_args()])
     if not keep_ll:
         os.unlink(ll)
@@ -4176,6 +4421,59 @@ def build(path, out, opt="-O1", keep_ll=False, sanitize=None, natives=None, hood
         print("internal error: the C/C++ toolchain failed\n" + r.stderr, file=sys.stderr)
         sys.exit(2)
     return r.exe if hasattr(r, "exe") else out
+
+
+def make_iso(kernel):
+    """A bootable CD/USB image: GRUB (BIOS) loading the kernel with Multiboot."""
+    mk = shutil.which("grub-mkrescue") or shutil.which("grub2-mkrescue")
+    if not mk:
+        toolchain_error("--iso needs grub-mkrescue and xorriso (Linux: `sudo apt install grub-pc-bin xorriso`; "
+                        "macOS: `brew install x86_64-elf-grub xorriso`). The .elf kernel boots without them "
+                        "through `quill boot` or `qemu-system-x86_64 -kernel`.")
+    iso = os.path.splitext(kernel)[0] + ".iso"
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "boot", "grub"))
+        shutil.copy(kernel, os.path.join(d, "boot", "kernel.elf"))
+        with open(os.path.join(d, "boot", "grub", "grub.cfg"), "w") as f:
+            f.write('set timeout=0\nset default=0\nmenuentry "Quill" {\n  multiboot /boot/kernel.elf\n  boot\n}\n')
+        r = run_tool([mk, "-o", iso, d])
+        if r.returncode:
+            toolchain_error("grub-mkrescue failed\n" + r.stderr)
+    return iso
+
+
+def find_qemu():
+    found = shutil.which("qemu-system-x86_64")
+    if found:
+        return found
+    for d in ("/opt/homebrew/bin", "/usr/local/bin", os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "qemu")):
+        for n in ("qemu-system-x86_64", "qemu-system-x86_64.exe"):
+            if os.path.exists(os.path.join(d, n)):
+                return os.path.join(d, n)
+    return None
+
+
+def boot(path, a, out_default=None):
+    """Build the program as a kernel and boot it in QEMU. The kernel's exit code comes back
+    through QEMU's isa-debug-exit device, so `quill boot` exits like `quill run` does."""
+    qemu = find_qemu()
+    if not qemu:
+        toolchain_error("quill boot needs QEMU: macOS `brew install qemu`, Debian/Ubuntu "
+                        "`sudo apt install qemu-system-x86`, Windows https://www.qemu.org/download/")
+    with tempfile.TemporaryDirectory() as d:
+        kernel = a.out or os.path.join(d, "kernel.elf")
+        if a.out:
+            os.makedirs(os.path.dirname(os.path.abspath(kernel)), exist_ok=True)
+        build(path, kernel, f"-O{a.O}", check=a.check, target="x86_64-bare")
+        if a.iso:
+            print(f"built {os.path.relpath(make_iso(kernel))}", file=sys.stderr)
+        extra = [x for x in (a.qemu_args or []) if x != "--"]
+        cmd = [qemu, "-kernel", kernel, "-m", a.memory, "-no-reboot",
+               "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04", "-serial", "stdio"]
+        cmd += [] if a.gui else ["-display", "none", "-monitor", "none"]
+        r = subprocess.run(cmd + extra)
+    # isa-debug-exit: QEMU exits with (code << 1) | 1; closing the window or quitting gives 0
+    return r.returncode >> 1 if r.returncode & 1 else r.returncode
 
 
 def main():
@@ -4198,7 +4496,20 @@ def main():
     sp.add_argument("--keep-ll", action="store_true")
     sp.add_argument("--sanitize", **san)
     sp.add_argument("--check", **chk)
+    sp.add_argument("--target", metavar="TRIPLE",
+                    help="cross compile: an LLVM triple such as aarch64-linux-gnu, x86_64-windows-gnu, "
+                         "x86_64-apple-macos, or x86_64-bare for a bootable kernel (see docs/cross.md, docs/bare-metal.md)")
+    sp.add_argument("--sysroot", metavar="DIR", help="the target's C library and headers (clang cross builds)")
+    sp.add_argument("--cc", metavar="DRIVER", help="compiler driver for --target: clang (default), zig, or a command")
+    sp.add_argument("--iso", action="store_true", help="with --target x86_64-bare: also write a bootable GRUB .iso")
     compiler_cmd("emit", "print the LLVM IR")
+    sp = compiler_cmd("boot", "build the program as an x86_64 kernel and boot it in QEMU")
+    sp.add_argument("--gui", action="store_true", help="show the VGA screen in a window (default: serial console in this terminal)")
+    sp.add_argument("--memory", default="512M", help="RAM for the virtual machine (default 512M)")
+    sp.add_argument("--check", **chk)
+    sp.add_argument("-o", "--out", help="also keep the kernel at this path")
+    sp.add_argument("--iso", action="store_true", help="also write a bootable GRUB .iso next to the kernel (needs grub-mkrescue)")
+    sp.add_argument("qemu_args", nargs=argparse.REMAINDER, help="after --: extra QEMU arguments")
 
     import quillwrap, quillhood, quillweb
     quillwrap.add_parser(sub)
@@ -4252,9 +4563,19 @@ def main():
                 sys.exit(1)
         elif a.cmd == "build":
             out = a.out or out_default or os.path.splitext(path)[0]
+            if is_bare(a.target) and not a.out:
+                out += ".elf"
             os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-            exe = build(path, out, f"-O{a.O}", a.keep_ll, a.sanitize, check=a.check)
-            print(f"built {os.path.relpath(exe)}")
+            exe = build(path, out, f"-O{a.O}", a.keep_ll, a.sanitize, check=a.check,
+                        target=a.target, sysroot=a.sysroot, cc=a.cc)
+            print(f"built {os.path.relpath(exe)}" + (" (x86_64 Multiboot kernel: `quill boot`, QEMU -kernel or GRUB)"
+                                                      if is_bare(a.target) else f" for {a.target}" if a.target else ""))
+            if a.iso:
+                if not is_bare(a.target):
+                    toolchain_error("--iso needs --target x86_64-bare")
+                print(f"built {os.path.relpath(make_iso(exe))}")
+        elif a.cmd == "boot":
+            sys.exit(boot(path, a, out_default))
         else:
             with tempfile.TemporaryDirectory() as d:
                 exe = build(path, os.path.join(d, "prog"), f"-O{a.O}", sanitize=a.sanitize, check=a.check)
