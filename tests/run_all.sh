@@ -142,6 +142,70 @@ else
 fi
 rm -rf "$nat"
 
+# bare metal: every test program booted as an x86_64 kernel in QEMU (needs ld.lld and
+# qemu-system-x86_64; skipped without them). console.ql reads to end of input, which a
+# serial line does not have, so it is left out.
+if command -v qemu-system-x86_64 >/dev/null 2>&1 && $PY -c "import quill, sys; sys.exit(0 if quill.find_lld() else 1)"; then
+  for t in tests/*.ql tests/bare/*.ql; do
+    case "$t" in tests/console.ql) continue ;; esac
+    out=$($PY quill.py boot "$t" 2>&1 </dev/null); code=$?
+    if [ $code -ne 0 ] || echo "$out" | grep -qE '^FAIL|^LEAK|CPU exception'; then
+      echo "FAIL $t [bare]"; echo "$out" | head -20; fail=1
+    else
+      echo "pass $t [bare]"
+    fi
+  done
+  out=$($PY quill.py boot --check tests/refcount.ql 2>&1 </dev/null); code=$?
+  if [ $code -eq 0 ] && ! echo "$out" | grep -qE '^FAIL|quill check:'; then echo "pass tests/refcount.ql [bare check]"; else echo "FAIL tests/refcount.ql [bare check]"; echo "$out" | tail -5; fail=1; fi
+  # the kernel's exit code reaches the host: an uncaught exception exits 1, a CPU fault 3
+  printf 'class Main:\n    static def main():\n        throw new Error("boom")\n' > "${TMPDIR:-/tmp}/quill_bare_exc.ql"
+  out=$($PY quill.py boot "${TMPDIR:-/tmp}/quill_bare_exc.ql" 2>&1 </dev/null); code=$?
+  if [ $code -eq 1 ] && echo "$out" | grep -q 'uncaught exception: boom'; then echo "pass bare uncaught exception"; else echo "FAIL bare uncaught exception (exit $code)"; fail=1; fi
+  printf 'bring unsafe\nclass Main:\n    static def main():\n        Mem.write64(8, 1)\n' > "${TMPDIR:-/tmp}/quill_bare_null.ql"
+  out=$($PY quill.py boot "${TMPDIR:-/tmp}/quill_bare_null.ql" 2>&1 </dev/null); code=$?
+  if [ $code -eq 3 ] && echo "$out" | grep -q 'page fault.*null pointer'; then echo "pass bare null pointer fault"; else echo "FAIL bare null pointer fault (exit $code)"; echo "$out" | tail -3; fail=1; fi
+  rm -f "${TMPDIR:-/tmp}/quill_bare_exc.ql" "${TMPDIR:-/tmp}/quill_bare_null.ql"
+  out=$(printf 'echo hi there\nfib 50\nhalt\n' | $PY quill.py boot examples/kernel/main.ql 2>&1 | tr -d '\r')
+  if echo "$out" | grep -q 'quill> hi there' && echo "$out" | grep -q 'fib(50) = 12586269025' && echo "$out" | grep -q 'bye'; then
+    echo "pass examples/kernel [bare shell]"
+  else
+    echo "FAIL examples/kernel [bare shell]"; echo "$out" | tail -8; fail=1
+  fi
+else
+  echo "skip bare metal (needs qemu-system-x86_64 and ld.lld)"
+fi
+
+# cross compiling: Quill needs a 64-bit target
+if $PY quill.py build --target i686-linux-gnu tests/std.ql -o "${TMPDIR:-/tmp}/quill_x32" 2>&1 | grep -q 'needs a 64-bit CPU'; then
+  echo "pass cross rejects 32-bit targets"
+else
+  echo "FAIL cross rejects 32-bit targets"; fail=1
+fi
+# with zig, build for other systems and check the file format of each result
+if command -v zig >/dev/null 2>&1; then
+  xd=$(mktemp -d)
+  for spec in "aarch64-linux-gnu:ELF:b7" "x86_64-linux-musl:ELF:3e" "riscv64-linux-musl:ELF:f3" "x86_64-windows-gnu:PE:8664" "aarch64-windows-gnu:PE:aa64"; do
+    triple=${spec%%:*}; rest=${spec#*:}; kind=${rest%%:*}; machine=${rest#*:}
+    if $PY quill.py build --target "$triple" tests/std.ql -o "$xd/$triple" >"$xd/log" 2>&1 &&
+       $PY - "$xd/$triple" "$kind" "$machine" <<'PYEOF'
+import os, struct, sys
+path, kind, machine = sys.argv[1:]
+path = path + ".exe" if kind == "PE" else path
+b = open(path, "rb").read()
+if kind == "ELF":
+    ok = b[:4] == b"\x7fELF" and b[4] == 2 and struct.unpack_from("<H", b, 18)[0] == int(machine, 16)
+else:
+    pe = struct.unpack_from("<I", b, 0x3C)[0]
+    ok = b[:2] == b"MZ" and b[pe:pe + 4] == b"PE\0\0" and struct.unpack_from("<H", b, pe + 4)[0] == int(machine, 16)
+sys.exit(0 if ok else 1)
+PYEOF
+    then echo "pass cross $triple"; else echo "FAIL cross $triple"; tail -5 "$xd/log"; fail=1; fi
+  done
+  rm -rf "$xd"
+else
+  echo "skip cross builds for other systems (needs zig)"
+fi
+
 # package manager unit tests (they build real git repositories in a temp folder)
 if command -v git >/dev/null 2>&1; then
   if $PY -m unittest discover -s tests/pkg >/tmp/quill_pkg_tests.txt 2>&1; then

@@ -1,0 +1,295 @@
+{
+  "name": "quill-lang",
+  "displayName": "Quill",
+  "description": "Quill language support: highlighting, diagnostics, completion, go to definition, and commands to run, cross compile and boot Quill programs as kernels.",
+  "version": "0.1.0",
+  "publisher": "aaryanbindage",
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aaryanbindage/Quill.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://github.com/aaryanbindage/Quill/tree/main/editors/vscode",
+  "bugs": "https://github.com/aaryanbindage/Quill/issues",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Linters"
+  ],
+  "keywords": [
+    "quill",
+    "llvm",
+    "compiler",
+    "osdev",
+    "kernel",
+    "cross-compile"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:quill",
+    "workspaceContains:**/*.ql",
+    "workspaceContains:quill.pkg"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Running and building programs is disabled in untrusted workspaces.",
+      "restrictedConfigurations": [
+        "quill.compilerPath",
+        "quill.python",
+        "quill.cross.compiler"
+      ]
+    }
+  },
+  "scripts": {
+    "bundle-compiler": "node scripts/bundle-compiler.js",
+    "package": "node scripts/bundle-compiler.js && npx --yes @vscode/vsce package --no-dependencies",
+    "test": "node scripts/smoke-test.js"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "quill",
+        "aliases": [
+          "Quill",
+          "quill"
+        ],
+        "extensions": [
+          ".ql"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/file-light.svg",
+          "dark": "./images/file-dark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "quill",
+        "scopeName": "source.quill",
+        "path": "./syntaxes/quill.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "quill",
+        "path": "./snippets/quill.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "quill.run",
+        "title": "Run File",
+        "category": "Quill",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.runChecked",
+        "title": "Run with Memory Check",
+        "category": "Quill",
+        "icon": "$(shield)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.build",
+        "title": "Build Native Executable",
+        "category": "Quill",
+        "icon": "$(package)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.buildFor",
+        "title": "Cross Compile for Another Platform\u2026",
+        "category": "Quill",
+        "icon": "$(globe)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.boot",
+        "title": "Boot as Kernel in QEMU",
+        "category": "Quill",
+        "icon": "$(vm)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.bootGui",
+        "title": "Boot as Kernel in QEMU (VGA Window)",
+        "category": "Quill",
+        "icon": "$(vm-running)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.emit",
+        "title": "Show LLVM IR",
+        "category": "Quill",
+        "icon": "$(file-code)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.hood",
+        "title": "Show What the Compiler Does (hood)",
+        "category": "Quill",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.newProject",
+        "title": "New Project",
+        "category": "Quill",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.web.new",
+        "title": "New Website",
+        "category": "Quill",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.web.serve",
+        "title": "Preview Website",
+        "category": "Quill",
+        "icon": "$(open-preview)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.web.build",
+        "title": "Build Website",
+        "category": "Quill",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "quill.stop",
+        "title": "Stop",
+        "category": "Quill",
+        "icon": "$(debug-stop)",
+        "enablement": "quill.running"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "quill.run",
+          "when": "resourceLangId == quill",
+          "group": "1_run@1"
+        },
+        {
+          "command": "quill.runChecked",
+          "when": "resourceLangId == quill",
+          "group": "1_run@2"
+        },
+        {
+          "command": "quill.boot",
+          "when": "resourceLangId == quill",
+          "group": "1_run@3"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "quill.stop",
+          "when": "quill.running",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "quill.run",
+          "when": "resourceExtname == .ql",
+          "group": "quill@1"
+        },
+        {
+          "command": "quill.build",
+          "when": "resourceExtname == .ql",
+          "group": "quill@2"
+        },
+        {
+          "command": "quill.buildFor",
+          "when": "resourceExtname == .ql",
+          "group": "quill@3"
+        },
+        {
+          "command": "quill.boot",
+          "when": "resourceExtname == .ql",
+          "group": "quill@4"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "quill.run",
+        "key": "ctrl+shift+f10",
+        "mac": "ctrl+shift+r",
+        "when": "editorLangId == quill"
+      },
+      {
+        "command": "quill.build",
+        "key": "ctrl+f9",
+        "mac": "cmd+f9",
+        "when": "editorLangId == quill"
+      },
+      {
+        "command": "quill.stop",
+        "key": "ctrl+f2",
+        "mac": "cmd+f2",
+        "when": "quill.running"
+      }
+    ],
+    "configuration": {
+      "title": "Quill",
+      "properties": {
+        "quill.compilerPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to quill.py (or the folder holding it). Empty: a Quill checkout open in the workspace, else the compiler bundled with this extension."
+        },
+        "quill.python": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Python 3 interpreter for the compiler and language server. Empty: python3, python or py -3."
+        },
+        "quill.languageServer.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the Quill language server (diagnostics, completion, hover, go to definition, symbols)."
+        },
+        "quill.cross.compiler": {
+          "type": "string",
+          "enum": [
+            "",
+            "clang",
+            "zig"
+          ],
+          "enumDescriptions": [
+            "zig when it is installed and no sysroot is set, else clang",
+            "clang --target (needs --sysroot for another OS)",
+            "zig cc, which carries libc for Linux, Windows and macOS"
+          ],
+          "default": "",
+          "description": "Compiler driver for Cross Compile."
+        },
+        "quill.cross.sysroot": {
+          "type": "string",
+          "default": "",
+          "description": "The target's C library and headers, for clang cross builds (--sysroot)."
+        },
+        "quill.boot.memory": {
+          "type": "string",
+          "default": "512M",
+          "description": "RAM for the QEMU machine used by Boot as Kernel."
+        },
+        "quill.boot.gui": {
+          "type": "boolean",
+          "default": false,
+          "description": "Boot as Kernel shows the VGA screen in a window instead of using the serial console."
+        }
+      }
+    }
+  }
+}

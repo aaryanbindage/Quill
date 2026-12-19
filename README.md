@@ -36,6 +36,12 @@ python3 quill.py emit  file.ql            # print LLVM IR
 With no file name, `run`, `build` and `emit` use the current project's `start`
 module (see below).
 
+```
+quill build file.ql --target aarch64-linux-gnu   # cross compile (Linux, Windows, macOS; see docs/cross.md)
+quill boot  file.ql                              # boot the program as an x86_64 kernel in QEMU
+quill build file.ql --target x86_64-bare --iso   # a bootable kernel and GRUB image (docs/bare-metal.md)
+```
+
 Add `--keep-ll` to `build` to keep the generated `.ll` file next to the output,
 or `--sanitize address|thread` to build with a sanitizer, or `--check` for Quill's built-in memory checker (any platform, including Windows).
 
@@ -69,6 +75,9 @@ git repositories (versions are tags) or local folders.
 - [Websites and desktop apps](docs/web.md): `quill web` builds sites written in Quill, previews them with live reload and bundles them as Mac, Windows and Linux apps
 - [Raw memory](docs/unsafe.md): `bring unsafe` unlocks C-style `malloc`, `free`, pointer reads and writes, and hand-made structs in that file
 - [Memory checker](docs/check.md): `--check`, leak, double-free and overflow detection on every platform
+- [Cross compiling](docs/cross.md): `--target` builds for Linux, Windows and macOS on x64, ARM64 or RISC-V, through zig or clang
+- [Bare metal](docs/bare-metal.md): `quill boot` and `--target x86_64-bare` turn a program into a bootable kernel (an assembly boot stub, a freestanding runtime, `bring std.bare` for ports, the screen and the CPU)
+- [Editor support](editors/README.md): extensions for VS Code and JetBrains IDEs (highlighting, the language server, run, cross compile, boot)
 - [Roadmap and limitations](docs/roadmap.md)
 
 Examples live in `examples/`. Run the whole test suite, plain and under both
