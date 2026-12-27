@@ -97,6 +97,32 @@ export default function Page() {
 The same import works in client components (`"use client"`): the code runs in
 the browser. `packages/next-quill/example` is a complete app with both.
 
+## React and Vite
+
+For a Vite app (React, Vue, Svelte or plain TypeScript), the
+[`vite-plugin-quill`](../packages/vite-plugin-quill/README.md) package does the
+same job: it compiles `src/quill/*.ql` into `src/quill/index.ts` on `vite` and
+`vite build`. Saving a `.ql` file reloads the page, and a compile error opens
+Vite's error overlay at the right line.
+
+```ts
+// vite.config.ts
+import react from "@vitejs/plugin-react";
+import quill from "vite-plugin-quill";
+export default { plugins: [quill(), react()] };
+```
+
+Quill objects are mutable, so React can't tell when one changes.
+`useQuill` from `vite-plugin-quill/react` keeps one in a component and
+re-renders after each change:
+
+```tsx
+const [cart, update] = useQuill(() => new Cart("Ada"));
+<button onClick={() => update((c) => c.add("ink", 1, 850))}>Add</button>
+```
+
+`packages/vite-plugin-quill/example` is a complete React app.
+
 ## How it differs from a native build
 
 The TypeScript target keeps Quill's semantics wherever JavaScript can
