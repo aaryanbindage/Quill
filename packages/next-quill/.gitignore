@@ -5,3 +5,5 @@ example/next-env.d.ts
 example/quill/index.ts
 example/package-lock.json
 *.tgz
+example/AGENTS.md
+example/CLAUDE.md
