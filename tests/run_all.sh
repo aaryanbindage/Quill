@@ -214,4 +214,20 @@ if command -v git >/dev/null 2>&1; then
     echo "FAIL tests/pkg"; tail -20 /tmp/quill_pkg_tests.txt; fail=1
   fi
 fi
+
+# the TypeScript target: every test program must print the same through `quill ts --run`
+if command -v node >/dev/null 2>&1; then
+  if $PY tests/ts_check.py > "${TMPDIR:-/tmp}/quill_ts.txt" 2>&1; then
+    echo "pass ts target ($(tail -1 "${TMPDIR:-/tmp}/quill_ts.txt"))"
+  else
+    echo "FAIL ts target"; cat "${TMPDIR:-/tmp}/quill_ts.txt"; fail=1
+  fi
+  if (cd packages/next-quill && node scripts/test.js) > "${TMPDIR:-/tmp}/quill_next.txt" 2>&1; then
+    echo "pass packages/next-quill"
+  else
+    echo "FAIL packages/next-quill"; cat "${TMPDIR:-/tmp}/quill_next.txt"; fail=1
+  fi
+else
+  echo "skip ts target (needs node)"
+fi
 exit $fail

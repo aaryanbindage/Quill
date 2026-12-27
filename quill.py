@@ -4517,10 +4517,11 @@ def main():
     sp.add_argument("--iso", action="store_true", help="also write a bootable GRUB .iso next to the kernel (needs grub-mkrescue)")
     sp.add_argument("qemu_args", nargs=argparse.REMAINDER, help="after --: extra QEMU arguments")
 
-    import quillwrap, quillhood, quillweb
+    import quillwrap, quillhood, quillweb, quillts
     quillwrap.add_parser(sub)
     quillhood.add_parser(sub)
     quillweb.add_parser(sub)
+    quillts.add_parser(sub)
     sp = sub.add_parser("new", help="create a project in a new folder")
     sp.add_argument("name")
     sp.add_argument("--lib", action="store_true", help="a library: no start module")
@@ -4552,6 +4553,8 @@ def main():
         sys.exit(quillhood.run(a))
     if a.cmd == "web":
         sys.exit(quillweb.run(a))
+    if a.cmd == "ts":
+        sys.exit(quillts.run(a))
     if a.cmd in ("new", "init", "install", "update", "add", "drop", "tree"):
         sys.exit(quillpkg.cli(a.cmd, a))
 
