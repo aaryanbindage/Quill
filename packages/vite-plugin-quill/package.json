@@ -1,0 +1,25 @@
+{
+  "name": "vite-plugin-quill",
+  "version": "0.1.0",
+  "description": "Use the Quill programming language in Vite and React apps: Quill classes compile to typed TypeScript, with hot reload and a useQuill hook",
+  "keywords": ["quill", "vite", "vite-plugin", "react", "typescript", "compiler", "language"],
+  "license": "MIT",
+  "author": "aaryanbindage",
+  "homepage": "https://github.com/aaryanbindage/Quill/tree/main/packages/vite-plugin-quill#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/aaryanbindage/Quill.git", "directory": "packages/vite-plugin-quill" },
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    "./react": { "types": "./react.d.mts", "default": "./react.mjs" },
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "index.d.ts", "react.mjs", "react.d.mts", "lib", "compiler", "README.md", "LICENSE"],
+  "scripts": {
+    "prepack": "node scripts/vendor.js",
+    "test": "node scripts/test.js"
+  },
+  "engines": { "node": ">=18" },
+  "peerDependencies": { "vite": ">=5", "react": ">=18" },
+  "peerDependenciesMeta": { "react": { "optional": true } }
+}

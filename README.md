@@ -73,7 +73,7 @@ git repositories (versions are tags) or local folders.
 - [Console and text art](docs/console-art.md): `std.console` (colours, cursor, input) and `std.art` (canvas, banners)
 - [C and C++ libraries](docs/native.md): `quill wrap`, `native` methods, `Buffer`, and the caveats
 - [Under the hood](docs/hood.md): `quill hood` shows layouts, reference counting, native calls and build commands
-- [TypeScript and Next.js](docs/typescript.md): `quill ts` compiles Quill to a typed TypeScript module; the `next-quill` package wires it into Next.js
+- [TypeScript and Next.js](docs/typescript.md): `quill ts` compiles Quill to a typed TypeScript module; the `next-quill` package wires it into Next.js, and `vite-plugin-quill` into Vite and React
 - [Websites and desktop apps](docs/web.md): `quill web` builds sites written in Quill, previews them with live reload and bundles them as Mac, Windows and Linux apps
 - [Raw memory](docs/unsafe.md): `bring unsafe` unlocks C-style `malloc`, `free`, pointer reads and writes, and hand-made structs in that file
 - [Memory checker](docs/check.md): `--check`, leak, double-free and overflow detection on every platform

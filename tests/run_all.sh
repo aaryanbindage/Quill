@@ -227,6 +227,11 @@ if command -v node >/dev/null 2>&1; then
   else
     echo "FAIL packages/next-quill"; cat "${TMPDIR:-/tmp}/quill_next.txt"; fail=1
   fi
+  if (cd packages/vite-plugin-quill && node scripts/test.js) > "${TMPDIR:-/tmp}/quill_vite.txt" 2>&1; then
+    echo "pass packages/vite-plugin-quill"
+  else
+    echo "FAIL packages/vite-plugin-quill"; cat "${TMPDIR:-/tmp}/quill_vite.txt"; fail=1
+  fi
 else
   echo "skip ts target (needs node)"
 fi
