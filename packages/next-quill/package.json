@@ -1,0 +1,21 @@
+{
+  "name": "next-quill",
+  "version": "0.1.0",
+  "description": "Use the Quill programming language in Next.js: Quill classes compile to typed TypeScript you import like any module",
+  "keywords": ["quill", "nextjs", "next", "typescript", "compiler", "language"],
+  "license": "MIT",
+  "author": "aaryanbindage",
+  "homepage": "https://github.com/aaryanbindage/Quill/tree/main/packages/next-quill#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/aaryanbindage/Quill.git", "directory": "packages/next-quill" },
+  "main": "index.js",
+  "types": "index.d.ts",
+  "bin": { "quill-ts": "bin/quill-ts.js" },
+  "files": ["index.js", "index.d.ts", "lib", "bin", "compiler", "README.md", "LICENSE"],
+  "scripts": {
+    "prepack": "node scripts/vendor.js",
+    "test": "node scripts/test.js"
+  },
+  "engines": { "node": ">=18" },
+  "peerDependencies": { "next": ">=13" },
+  "peerDependenciesMeta": { "next": { "optional": true } }
+}

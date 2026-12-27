@@ -40,6 +40,7 @@ module (see below).
 quill build file.ql --target aarch64-linux-gnu   # cross compile (Linux, Windows, macOS; see docs/cross.md)
 quill boot  file.ql                              # boot the program as an x86_64 kernel in QEMU
 quill build file.ql --target x86_64-bare --iso   # a bootable kernel and GRUB image (docs/bare-metal.md)
+quill ts    src/quill -o src/quill/index.ts      # TypeScript for Node.js, Next.js and browsers (docs/typescript.md)
 ```
 
 Add `--keep-ll` to `build` to keep the generated `.ll` file next to the output,
@@ -72,6 +73,7 @@ git repositories (versions are tags) or local folders.
 - [Console and text art](docs/console-art.md): `std.console` (colours, cursor, input) and `std.art` (canvas, banners)
 - [C and C++ libraries](docs/native.md): `quill wrap`, `native` methods, `Buffer`, and the caveats
 - [Under the hood](docs/hood.md): `quill hood` shows layouts, reference counting, native calls and build commands
+- [TypeScript and Next.js](docs/typescript.md): `quill ts` compiles Quill to a typed TypeScript module; the `next-quill` package wires it into Next.js
 - [Websites and desktop apps](docs/web.md): `quill web` builds sites written in Quill, previews them with live reload and bundles them as Mac, Windows and Linux apps
 - [Raw memory](docs/unsafe.md): `bring unsafe` unlocks C-style `malloc`, `free`, pointer reads and writes, and hand-made structs in that file
 - [Memory checker](docs/check.md): `--check`, leak, double-free and overflow detection on every platform
