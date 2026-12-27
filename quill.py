@@ -4368,6 +4368,32 @@ def sanitizer_driver(kind, cpp=False):
                     "automatically: `brew install llvm`. Or use --check, Quill's built-in memory checker.")
 
 
+def run_child(cmd):
+    """Run a program in the foreground and return its exit code. If quill itself is
+    stopped (a test runner's timeout, a closed terminal, Ctrl+C), the program is stopped
+    too, instead of being left running on its own."""
+    import signal
+    proc = subprocess.Popen(cmd)
+    def stop(signum, frame):
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        except OSError:
+            pass
+        raise SystemExit(128 + signum)
+    sigs = [signal.SIGTERM, signal.SIGINT] + ([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])
+    old = {sig: signal.signal(sig, stop) for sig in sigs}
+    try:
+        return proc.wait()
+    finally:
+        for sig, h in old.items():
+            signal.signal(sig, h)
+        if proc.poll() is None:
+            proc.kill()
+
+
 def build(path, out, opt="-O1", keep_ll=False, sanitize=None, natives=None, hood=None, check=False,
           target=None, sysroot=None, cc=None):
     natives = natives if natives is not None else NativeSpec()
@@ -4588,7 +4614,7 @@ def main():
         else:
             with tempfile.TemporaryDirectory() as d:
                 exe = build(path, os.path.join(d, "prog"), f"-O{a.O}", sanitize=a.sanitize, check=a.check)
-                sys.exit(subprocess.run([exe]).returncode)
+                sys.exit(run_child([exe]))
     except quillpkg.PackageError as e:
         print(f"quill: {e}", file=sys.stderr)
         sys.exit(1)

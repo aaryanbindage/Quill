@@ -1066,7 +1066,7 @@ def run(a):
             with open(f, "w", encoding="utf-8") as fh:
                 fh.write(code + "\n$q.runMain(() => Main.main());\n")
             try:
-                return subprocess.run([a.node, "--stack-size=4000", f]).returncode
+                return Q.run_child([a.node, "--stack-size=4000", f])
             except FileNotFoundError:
                 print(f"quill: {a.node} not found: --run needs Node.js", file=sys.stderr)
                 return 1
