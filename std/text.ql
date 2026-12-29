@@ -13,6 +13,7 @@ class Text:
             out.add(__str_byte(s, i))
         return out
 
+    # a string from bytes; throws for a byte that is 0 or outside 1..255
     static def fromBytes(bs: List[int]) -> str:
         n = bs.size()
         s = __str_alloc(n)
@@ -23,6 +24,7 @@ class Text:
             __str_set(s, i, b)
         return s
 
+    # byte i of a string, 1..255; throws if i is outside the string
     static def byteAt(s: str, i: int) -> int:
         if i < 0 or i >= len(s):
             throw new Error("byteAt: index " + str(i) + " is outside the string")
@@ -36,5 +38,6 @@ class Text:
         __str_set(s, 0, code)
         return s
 
+    # the number of bytes in a string (the same as len)
     static def length(s: str) -> int:
         return len(s)

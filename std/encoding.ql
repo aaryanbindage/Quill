@@ -4,6 +4,7 @@
 # Decoding malformed input throws an Error.
 
 class Hex:
+    # bytes as lowercase hex, two digits per byte
     static def encode(bs: List[int]) -> str:
         digits = "0123456789abcdef"
         n = bs.size()
@@ -14,6 +15,7 @@ class Hex:
             __str_set(s, i * 2 + 1, __str_byte(digits, b & 15))
         return s
 
+    # internal: the value of one hex digit
     static def nibble(c: int) -> int:
         if c >= 48 and c <= 57:
             return c - 48
@@ -23,6 +25,7 @@ class Hex:
             return c - 55
         throw new Error("decode: invalid hex digit")
 
+    # bytes from hex text (either case); throws for an odd length or a bad digit
     static def decode(s: str) -> List[int]:
         n = len(s)
         if n % 2 != 0:
@@ -35,9 +38,11 @@ class Hex:
         return out
 
 class Base64:
+    # the 64 characters Base64 uses, in order
     static def alphabet() -> str:
         return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
+    # bytes as standard Base64 text, with = padding
     static def encode(bs: List[int]) -> str:
         abc = Base64.alphabet()
         n = bs.size()
@@ -65,6 +70,7 @@ class Base64:
                 __str_set(s, g * 4 + 3, 61)
         return s
 
+    # internal: the value of one Base64 character
     static def sextet(c: int) -> int:
         if c >= 65 and c <= 90:
             return c - 65
@@ -78,6 +84,7 @@ class Base64:
             return 63
         throw new Error("decode: invalid base64 character")
 
+    # bytes from Base64 text; throws if it is not a multiple of 4 or has a bad character
     static def decode(s: str) -> List[int]:
         n = len(s)
         if n % 4 != 0:

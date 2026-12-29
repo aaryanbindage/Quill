@@ -37,14 +37,17 @@ class __Str:
                 return false
         return true
 
+    # the number of bytes in the string (the same as len)
     static def length(s: str) -> int:
         __Str.need(s)
         return len(s)
 
+    # whether the string is ""
     static def isEmpty(s: str) -> bool:
         __Str.need(s)
         return len(s) == 0
 
+    # a copy with a to z changed to A to Z
     static def upper(s: str) -> str:
         __Str.need(s)
         r = __str_alloc(len(s))
@@ -55,6 +58,7 @@ class __Str:
             __str_set(r, i, c)
         return r
 
+    # a copy with A to Z changed to a to z
     static def lower(s: str) -> str:
         __Str.need(s)
         r = __str_alloc(len(s))
@@ -96,14 +100,17 @@ class __Str:
                 return i
         return -1
 
+    # whether sub occurs anywhere in the string
     static def contains(s: str, sub: str) -> bool:
         return __Str.indexOf(s, sub) >= 0
 
+    # whether the string begins with prefix
     static def startsWith(s: str, prefix: str) -> bool:
         __Str.need(s)
         __Str.need(prefix)
         return __Str.matchAt(s, prefix, 0)
 
+    # whether the string ends with suffix
     static def endsWith(s: str, suffix: str) -> bool:
         __Str.need(s)
         __Str.need(suffix)
@@ -132,6 +139,7 @@ class __Str:
             throw new Error("substring: " + str(start) + ".." + str(end) + " is outside a string of length " + str(len(s)))
         return __Str.slice(s, start, end)
 
+    # the one-character string at position i; throws if i is outside the string
     static def charAt(s: str, i: int) -> str:
         __Str.need(s)
         if i < 0 or i >= len(s):
@@ -145,6 +153,7 @@ class __Str:
             throw new Error("byteAt: index " + str(i) + " is outside a string of length " + str(len(s)))
         return __str_byte(s, i)
 
+    # a copy with every occurrence of old replaced; throws if old is empty
     static def replace(s: str, old: str, replacement: str) -> str:
         __Str.need(s)
         __Str.need(old)
@@ -183,6 +192,7 @@ class __Str:
         parts.add(__Str.slice(s, start, len(s)))
         return parts
 
+    # the string split at each newline
     static def lines(s: str) -> List[str]:
         return __Str.split(s, "\n")
 
@@ -196,6 +206,7 @@ class __Str:
             out = out + items.get(i)
         return out
 
+    # the string n times over; throws for a negative n
     static def repeat(s: str, n: int) -> str:
         __Str.need(s)
         if n < 0:
@@ -205,6 +216,7 @@ class __Str:
             out = out + s
         return out
 
+    # the bytes in reverse order
     static def reverse(s: str) -> str:
         __Str.need(s)
         n = len(s)
@@ -221,6 +233,7 @@ class __Str:
             out = ch + out
         return out
 
+    # the string with ch added at the end until it is width long
     static def padRight(s: str, width: int, ch: str) -> str:
         __Str.need(s)
         out = s
@@ -303,23 +316,28 @@ class __Str:
             return 0.0 - v
         return v
 
+    # the string itself
     static def toString(s: str) -> str:
         __Str.need(s)
         return s
 
 
 class __Int:
+    # the number as text, like str(i)
     static def toString(i: int) -> str:
         return str(i)
 
+    # the number as a float
     static def toFloat(i: int) -> float:
         return float(i)
 
+    # the absolute value
     static def abs(i: int) -> int:
         if i < 0:
             return 0 - i
         return i
 
+    # -1, 0 or 1, by the sign of the number
     static def sign(i: int) -> int:
         if i < 0:
             return -1
@@ -327,16 +345,19 @@ class __Int:
             return 1
         return 0
 
+    # the smaller of the number and other
     static def min(i: int, other: int) -> int:
         if other < i:
             return other
         return i
 
+    # the larger of the number and other
     static def max(i: int, other: int) -> int:
         if other > i:
             return other
         return i
 
+    # the number kept between lo and hi; throws if lo > hi
     static def clamp(i: int, lo: int, hi: int) -> int:
         if lo > hi:
             throw new Error("clamp: lo is greater than hi")
@@ -346,9 +367,11 @@ class __Int:
             return hi
         return i
 
+    # whether the number is divisible by 2
     static def isEven(i: int) -> bool:
         return i % 2 == 0
 
+    # whether the number is not divisible by 2
     static def isOdd(i: int) -> bool:
         return i % 2 != 0
 
@@ -369,6 +392,7 @@ class __Int:
     static def toHex(i: int) -> str:
         return __Int.digits(i, 4, 15)
 
+    # the number in base 2, such as "101" for 5
     static def toBinary(i: int) -> str:
         return __Int.digits(i, 1, 1)
 
@@ -390,17 +414,21 @@ class __Int:
 
 
 class __Float:
+    # the number as text, like str(x)
     static def toString(x: float) -> str:
         return str(x)
 
+    # whether the number is NaN, "not a number"
     static def isNaN(x: float) -> bool:
         return x != x
 
+    # the absolute value
     static def abs(x: float) -> float:
         if x < 0.0:
             return 0.0 - x
         return x
 
+    # -1, 0 or 1, by the sign of the number
     static def sign(x: float) -> int:
         if x < 0.0:
             return -1
@@ -408,16 +436,19 @@ class __Float:
             return 1
         return 0
 
+    # the smaller of the number and other
     static def min(x: float, other: float) -> float:
         if other < x:
             return other
         return x
 
+    # the larger of the number and other
     static def max(x: float, other: float) -> float:
         if other > x:
             return other
         return x
 
+    # the number kept between lo and hi; throws if lo > hi
     static def clamp(x: float, lo: float, hi: float) -> float:
         if lo > hi:
             throw new Error("clamp: lo is greater than hi")
@@ -440,6 +471,7 @@ class __Float:
             return i - 1
         return i
 
+    # the smallest int >= the number; throws if it does not fit
     static def ceil(x: float) -> int:
         i = __Float.toInt(x)
         if float(i) < x:
@@ -454,5 +486,6 @@ class __Float:
 
 
 class __Bool:
+    # "true" or "false"
     static def toString(b: bool) -> str:
         return str(b)

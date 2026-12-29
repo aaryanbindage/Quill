@@ -21,6 +21,7 @@ class Console:
         __write(s)
         __write("\n")
 
+    # send anything written so far to the terminal now
     static def flush():
         __flush()
 
@@ -31,16 +32,19 @@ class Console:
         return s
 
     # ---- colours ----
+    # the escape code that sets the text colour (0..255; -1 gives "")
     static def fg(color: int) -> str:
         if color < 0:
             return ""
         return Console.esc() + "[38;5;" + str(color) + "m"
 
+    # the escape code that sets the background colour (0..255; -1 gives "")
     static def bg(color: int) -> str:
         if color < 0:
             return ""
         return Console.esc() + "[48;5;" + str(color) + "m"
 
+    # the escape code that turns colours and styles back off
     static def reset() -> str:
         return Console.esc() + "[0m"
 
@@ -71,53 +75,69 @@ class Console:
     static def paint(text: str, color: int) -> str:
         return Console.fg(color) + text + Console.reset()
 
+    # text in a foreground colour on a background colour, then reset
     static def paintOn(text: str, color: int, background: int) -> str:
         return Console.fg(color) + Console.bg(background) + text + Console.reset()
 
+    # text in bold, then reset
     static def bold(text: str) -> str:
         return Console.esc() + "[1m" + text + Console.reset()
 
+    # text dimmed, then reset
     static def dim(text: str) -> str:
         return Console.esc() + "[2m" + text + Console.reset()
 
+    # text underlined, then reset
     static def underline(text: str) -> str:
         return Console.esc() + "[4m" + text + Console.reset()
 
+    # text with foreground and background swapped, then reset
     static def invert(text: str) -> str:
         return Console.esc() + "[7m" + text + Console.reset()
 
-    # named colours
+    # ---- named colours ----
+    # colour number 0
     static def black() -> int:
         return 0
 
+    # colour number 1
     static def red() -> int:
         return 1
 
+    # colour number 2
     static def green() -> int:
         return 2
 
+    # colour number 3
     static def yellow() -> int:
         return 3
 
+    # colour number 4
     static def blue() -> int:
         return 4
 
+    # colour number 5
     static def magenta() -> int:
         return 5
 
+    # colour number 6
     static def cyan() -> int:
         return 6
 
+    # colour number 7
     static def white() -> int:
         return 7
 
+    # colour number 8 (bright black)
     static def gray() -> int:
         return 8
 
     # ---- screen and cursor ----
+    # clear the whole screen and move the cursor to the top left
     static def clear():
         __write(Console.esc() + "[2J" + Console.esc() + "[H")
 
+    # erase the current line and go back to its start
     static def clearLine():
         __write(Console.esc() + "[2K\r")
 
@@ -125,9 +145,11 @@ class Console:
     static def moveTo(row: int, col: int):
         __write(Console.esc() + "[" + str(row) + ";" + str(col) + "H")
 
+    # hide the blinking cursor (call showCursor before the program ends)
     static def hideCursor():
         __write(Console.esc() + "[?25l")
 
+    # show the cursor again
     static def showCursor():
         __write(Console.esc() + "[?25h")
 
@@ -135,9 +157,11 @@ class Console:
     static def enterScreen():
         __write(Console.esc() + "[?1049h")
 
+    # go back from the alternate screen to the normal one
     static def leaveScreen():
         __write(Console.esc() + "[?1049l")
 
+    # flush, then pause for ms milliseconds
     static def sleep(ms: int):
         __flush()
         __sleep_ms(ms)

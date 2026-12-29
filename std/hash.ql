@@ -14,9 +14,11 @@ bring std.text
 bring std.encoding
 
 class Hash:
+    # internal: rotate a 32-bit word right
     static def rotr32(x: int, n: int) -> int:
         return ((x >>> n) | (x << (32 - n))) & 0xFFFFFFFF
 
+    # internal: rotate a 64-bit word right
     static def rotr64(x: int, n: int) -> int:
         return (x >>> n) | (x << (64 - n))
 
@@ -34,6 +36,7 @@ class Hash:
             msg.add((bitlen >>> (56 - 8 * i)) & 255)
         return msg
 
+    # the SHA-256 digest of some bytes: 32 bytes
     static def sha256(data: List[int]) -> List[int]:
         k = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
             0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -97,6 +100,7 @@ class Hash:
                 out.add((word >>> (24 - 8 * i)) & 255)
         return out
 
+    # the SHA-512 digest of some bytes: 64 bytes
     static def sha512(data: List[int]) -> List[int]:
         k = [0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
             0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118,
@@ -176,9 +180,11 @@ class Hash:
                 out.add((word >>> (56 - 8 * i)) & 255)
         return out
 
+    # the SHA-256 digest of a string, as 64 hex digits
     static def sha256Hex(text: str) -> str:
         return Hex.encode(Hash.sha256(Text.bytes(text)))
 
+    # the SHA-512 digest of a string, as 128 hex digits
     static def sha512Hex(text: str) -> str:
         return Hex.encode(Hash.sha512(Text.bytes(text)))
 
@@ -191,6 +197,7 @@ class Hash:
                 crc = (crc >>> 1) ^ (0xEDB88320 & (0 - (crc & 1)))
         return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF
 
+    # HMAC-SHA256 of message under key: 32 bytes that prove who wrote the message
     static def hmacSha256(key: List[int], message: List[int]) -> List[int]:
         k = key
         if k.size() > 64:
