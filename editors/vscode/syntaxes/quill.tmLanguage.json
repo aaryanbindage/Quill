@@ -6,6 +6,8 @@
     { "include": "#directive" },
     { "include": "#unsafe" },
     { "include": "#bring" },
+    { "include": "#namespace" },
+    { "include": "#use" },
     { "include": "#classdecl" },
     { "include": "#funcdecl" },
     { "include": "#vardecl" },
@@ -24,6 +26,22 @@
     },
     "bring": {
       "match": "^\\s*(bring)\\s+([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)(?:\\s+(as)\\s+([A-Za-z_]\\w*))?",
+      "captures": {
+        "1": { "name": "keyword.control.import.quill" },
+        "2": { "name": "entity.name.namespace.quill" },
+        "3": { "name": "keyword.control.import.quill" },
+        "4": { "name": "entity.name.namespace.alias.quill" }
+      }
+    },
+    "namespace": {
+      "match": "^\\s*(namespace)\\s+([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)\\s*(?=:)",
+      "captures": {
+        "1": { "name": "keyword.other.namespace.quill" },
+        "2": { "name": "entity.name.namespace.quill" }
+      }
+    },
+    "use": {
+      "match": "^\\s*(use)\\s+([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*(?:\\.\\*)?)(?:\\s+(as)\\s+([A-Za-z_]\\w*))?\\s*(?=$|#)",
       "captures": {
         "1": { "name": "keyword.control.import.quill" },
         "2": { "name": "entity.name.namespace.quill" },

@@ -1,0 +1,11 @@
+geo.Point(1, 2)
+the top-level Point
+geo.Point(0, 0)
+3 geo.Point(0, 0)
+19
+true false
+2
+solid over geo.Point(1, 2)
+geo.Point(1, 2)
+a variable named geo: 6
+caught not found: the key

@@ -20,7 +20,7 @@
 - **`weak` is limited** to class-typed fields and locals.
 - **No implicit `super()`.** A subclass `init` must call `super.init(...)` itself; the parent constructor does not run automatically.
 - **Missing return paths** in non-void methods silently return zero.
-- **Namespaces are flat prefixes.** `bring x as n` renames a module's classes to `n.Class`, but aliases are program-wide rather than per file, a program can only use one version of a package, and a single name cannot be imported on its own.
+- **Module aliases are program-wide.** `bring x as n` names a module's classes `n.Class` for the whole program, not per file, and a program can only use one version of a package. (`namespace` blocks and per-file `use` lines cover grouping and short names.)
 - **No package registry.** Packages are git repositories or local folders; there is no central index to search or publish to, and no signature checking beyond the lock file's hashes.
 - **Only `public`, `protected` and `private`.** There is no package or module level.
 - **Interface calls scan a table.** Dispatch through an interface is a linear search per call.

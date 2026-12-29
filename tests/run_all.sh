@@ -88,6 +88,22 @@ else
   echo "FAIL tests/modules/app"; echo "$out" | head -5; fail=1
 fi
 
+# namespace blocks in a brought module, `use` in all its forms: native and TypeScript output must match
+out=$($PY quill.py run tests/modules/nsblock/main.ql 2>&1 | tr -d '\r')
+if [ "$out" = "$(tr -d '\r' < tests/modules/nsblock/expected.txt)" ]; then
+  echo "pass tests/modules/nsblock"
+else
+  echo "FAIL tests/modules/nsblock"; echo "$out" | head -5; fail=1
+fi
+if command -v node >/dev/null 2>&1; then
+  out=$($PY quill.py ts tests/modules/nsblock/main.ql --run 2>&1 | tr -d '\r')
+  if [ "$out" = "$(tr -d '\r' < tests/modules/nsblock/expected.txt)" ]; then
+    echo "pass tests/modules/nsblock (ts)"
+  else
+    echo "FAIL tests/modules/nsblock (ts)"; echo "$out" | head -5; fail=1
+  fi
+fi
+
 # modules under different names: the output must match expected.txt
 out=$($PY quill.py run tests/modules/ns/main.ql 2>&1 | tr -d '\r')
 if [ "$out" = "$(tr -d '\r' < tests/modules/ns/expected.txt)" ]; then

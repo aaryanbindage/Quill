@@ -289,7 +289,25 @@ class Parser:
     def program(self):
         classes, self.imports = [], []         # imports: [(dotted module path, line)]
         self.natives = []                      # native directives: [(kind, value, line)]
+        self.uses = []                         # `use` lines: [(dotted path, alias or None, wildcard, line)]
         while not self.is_("EOF"):
+            if self.is_("NAME", "namespace") and self.peek().kind == "NAME":
+                classes.extend(self.namespace_block(""))
+                continue
+            if self.is_("NAME", "use") and self.peek().kind == "NAME":
+                t = self.next()
+                path, wild = [self.expect("NAME").val], False
+                while self.accept("OP", "."):
+                    if self.accept("OP", "*"):
+                        wild = True
+                        break
+                    path.append(self.expect("NAME").val)
+                alias = None
+                if not wild and self.accept("KW", "as"):
+                    alias = self.expect("NAME").val
+                self.expect("NEWLINE")
+                self.uses.append((".".join(path), alias, wild, t.line))
+                continue
             if self.is_("NAME", "native") and self.peek().kind == "NAME" and self.peek().val in NATIVE_DIRECTIVES:
                 t = self.next()
                 kind = self.next().val
@@ -305,6 +323,36 @@ class Parser:
                 self.imports.append((".".join(path), t.line, alias))
             else:
                 classes.append(self.class_decl())
+        return classes
+
+    def namespace_block(self, outer):
+        """`namespace geo:` (or `namespace geo.shapes:`) and the classes, interfaces and
+        namespaces indented under it. Each class is named with its full path, geo.Point."""
+        t = self.next()
+        path = [self.expect("NAME").val]
+        while self.accept("OP", "."):
+            path.append(self.expect("NAME").val)
+        ns = ".".join(filter(None, [outer, *path]))
+        colon = self.expect("OP", ":")
+        self.expect("NEWLINE")
+        self.expect_body(colon.line, f"namespace {'.'.join(path)}")
+        classes = []
+        while not self.is_("DEDENT"):
+            if self.accept("KW", "pass"):
+                self.expect("NEWLINE")
+            elif self.is_("NAME", "namespace") and self.peek().kind == "NAME":
+                classes.extend(self.namespace_block(ns))
+            elif self.is_("KW", "abstract") or self.is_("KW", "class") or self.is_("KW", "interface"):
+                d = self.class_decl()
+                d.name, d.ns = f"{ns}.{d.name}", ns
+                classes.append(d)
+            elif self.is_("KW", "bring") or self.is_("NAME", "use"):
+                raise CompileError(f"`{self.tok.val}` goes at the top of the file, not inside a namespace", self.tok.line)
+            else:
+                got = self.tok.val if self.tok.val is not None else self.tok.kind
+                raise CompileError(f"unexpected {got!r} in namespace {ns}: only classes, interfaces and "
+                                   "namespaces go inside one", self.tok.line)
+        self.expect("DEDENT")
         return classes
 
     def class_decl(self):
@@ -3827,6 +3875,141 @@ class NativeSpec:
         return [*self.libdirs, *self.libs]
 
 
+def namespaces_of(names):
+    """Every namespace that a set of full class names implies: geo.shapes.Circle -> geo, geo.shapes."""
+    out = set()
+    for n in names:
+        parts = n.split(".")[:-1]
+        for i in range(1, len(parts) + 1):
+            out.add(".".join(parts[:i]))
+    return out
+
+
+def resolve_namespaces(found, path, table, uses):
+    """Rewrite every class mention in one file's declarations to the class's full name.
+    A name is looked up in the enclosing namespaces (innermost first), then the file's
+    `use` names, then at the top level, then in namespaces brought in with `use x.*`."""
+    spaces = namespaces_of(table)
+    explicit, wild = {}, []
+    for target, alias, is_wild, line in uses:
+        if is_wild:
+            if target not in spaces:
+                raise CompileError(f"use {target}.*: there is no namespace {target}", line, path)
+            wild.append(target)
+            continue
+        if target not in table and target not in spaces:
+            raise CompileError(f"use {target}: there is no class or namespace {target}", line, path)
+        name = alias or target.rpartition(".")[2]
+        if name in explicit and explicit[name][0] != target:
+            raise CompileError(f"use {target}: the name {name} already means {explicit[name][0]} "
+                               f"(line {explicit[name][1]}); add `as` to give one of them another name", line, path)
+        explicit[name] = (target, line)
+
+    def resolve(name, scope, tparams, line):
+        if name in tparams:
+            return name
+        first, _, rest = name.partition(".")
+        s = scope
+        while s:
+            cand = f"{s}.{name}"
+            if cand in table:
+                return cand
+            s = s.rpartition(".")[0]
+        if first in explicit:
+            cand = explicit[first][0] + ("." + rest if rest else "")
+            if cand in table:
+                return cand
+        if name in table:
+            return name
+        hits = sorted({f"{w}.{name}" for w in wild if f"{w}.{name}" in table})
+        if len(hits) > 1:
+            raise CompileError(f"{name} is ambiguous: it could be {' or '.join(hits)} "
+                               "(write the full name, or `use` the one you mean)", line, path)
+        return hits[0] if hits else name
+
+    for d in found:
+        scope = getattr(d, "ns", "")
+        tparams = set(d.tparams)
+
+        def ty(t, line):
+            if not t:
+                return t
+            weak = "weak " if t.startswith("weak ") else ""
+            base, args = parse_type(t[len(weak):])
+            base = resolve(base, scope, tparams, line)
+            return weak + (f"{base}[{','.join(ty(a, line) for a in args)}]" if args else base)
+
+        def chain(node, local):
+            """Name(geo).shapes.Circle -> Name('geo.shapes.Circle') when that is a class."""
+            parts, e = [], node
+            while isinstance(e, FieldAccess):
+                parts.append(e.name)
+                e = e.obj
+            if not isinstance(e, Name) or e.id in local:
+                return None
+            parts = [e.id] + parts[::-1]
+            for k in range(len(parts), 0, -1):
+                full = resolve(".".join(parts[:k]), scope, tparams, node.line)
+                if full in table:
+                    out = Name(full, line=e.line)
+                    for p in parts[k:]:
+                        out = FieldAccess(out, p, line=node.line)
+                    return out
+            return None
+
+        def walk(node, local):
+            if isinstance(node, list):
+                return [walk(x, local) for x in node]
+            if not isinstance(node, N):
+                return node
+            line = getattr(node, "line", 0)
+            if isinstance(node, (FieldAccess, Name)):
+                new = chain(node, local)
+                if new is not None:
+                    if isinstance(new, FieldAccess):
+                        new.obj = walk(new.obj, local) if not isinstance(new.obj, Name) else new.obj
+                    return new
+            if isinstance(node, ClassDecl):
+                node.supers = [ty(t, line) for t in node.supers]
+            elif isinstance(node, (VarDecl, FieldDecl)):
+                node.type = ty(node.type, line)
+            elif isinstance(node, MethodDecl):
+                node.params = [(n, ty(t, line)) for n, t in node.params]
+                node.ret = ty(node.ret, line)
+                local = local | {n for n, _ in node.params} | locals_of(node.body)
+            elif isinstance(node, (New, InstanceOf, Cast)):
+                node.cls = ty(node.cls, line)
+            elif isinstance(node, Catch) and node.cls:
+                node.cls = ty(node.cls, line)
+            for f in dataclasses.fields(node):
+                setattr(node, f.name, walk(getattr(node, f.name), local))
+            return node
+
+        walk(d, frozenset())
+
+
+def locals_of(body):
+    """The names a method body declares (variables, loop variables, caught exceptions)."""
+    out = set()
+
+    def walk(node):
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+            return
+        if not isinstance(node, N):
+            return
+        if isinstance(node, (VarDecl, ForRange, Catch)):
+            out.add(node.name if isinstance(node, VarDecl) else node.var)
+        elif isinstance(node, Assign) and isinstance(node.target, Name):
+            out.add(node.target.id)
+        for f in dataclasses.fields(node):
+            walk(getattr(node, f.name))
+
+    walk(body)
+    return out
+
+
 UNSAFE_HEADERS = ("unsafe", "std.unsafe")
 UNSAFE_HINT = {"Mem": " (raw memory needs `bring unsafe` at the top of the file)"}
 UNSAFE_MODULE = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "std", "unsafe.ql"))
@@ -3857,6 +4040,7 @@ def load_program(entry, natives=None, trace=None):
     root_pkg = ctx.package_of(entry)
     files, seen = [], {}                      # files: [(path, decls, namespace)]
     tokens, unsafe_ok = {}, set()             # each file's tokens; files that bring unsafe
+    uses = {}                                 # each file's `use` lines
 
     def visit(path, pkg, ns, at=(None, 0)):
         real = os.path.realpath(path)
@@ -3893,6 +4077,7 @@ def load_program(entry, natives=None, trace=None):
             trace.append(dict(path=path, package=pkg.name, alias=ns, classes=[d.name for d in found],
                               lines=len(src.splitlines()), tokens=len(toks), native=bool(parser.natives)))
         files.append((path, found, ns))
+        uses[path] = parser.uses
         tokens[real] = (path, toks)
         if any(name in UNSAFE_HEADERS for name, _, _ in parser.imports):
             unsafe_ok.add(real)
@@ -3910,6 +4095,22 @@ def load_program(entry, natives=None, trace=None):
 
     visit(entry, root_pkg, "")
     check_unsafe(tokens, unsafe_ok)
+    # namespaces: each file sees the classes by the names they will have once module
+    # aliases are applied, except that an aliased module sees its own group unprefixed
+    plain = {d.name for _, found, ns in files if not ns for d in found}
+    aliased = {}
+    for _, found, ns in files:
+        if ns:
+            aliased.setdefault(ns, set()).update(d.name for d in found)
+    outside = plain | {f"{ns}.{n}" for ns, names in aliased.items() for n in names}
+    every = {d.name for _, found, _ in files for d in found}
+    for space in namespaces_of(every):
+        clash = next(((p, d.line) for p, found, _ in files for d in found if d.name == space), None)
+        if clash:
+            raise CompileError(f"namespace {space} has the same name as class {space}", clash[1], clash[0])
+    for path, found, ns in files:
+        if found or uses[path]:
+            resolve_namespaces(found, path, (aliased[ns] | plain) if ns else outside, uses[path])
     spaces = {}
     for _, found, ns in files:
         if ns:
@@ -3927,6 +4128,17 @@ def load_program(entry, natives=None, trace=None):
     return decls, origin
 
 
+def add_namespace_hint(e, names):
+    """`unknown class Point` when there is a geo.Point: say how to reach it."""
+    m = re.search(r"unknown (?:class|type)(?: or interface)? ([A-Za-z_]\w*)\b", e.msg)
+    if not m or "did you mean" in e.msg:
+        return
+    full = sorted(n for n in names if n.endswith("." + m.group(1)))
+    if full:
+        e.msg += (f" (did you mean {' or '.join(full)}? write the full name, or add `use {full[0]}` "
+                  "at the top of the file)")
+
+
 def compile_file(path, natives=None, hood=None):
     """Compile a program to LLVM IR text. `natives` (a NativeSpec) collects what the
     program needs from C; `hood` (a dict) collects internals for `quill hood`."""
@@ -3941,7 +4153,11 @@ def compile_file(path, natives=None, hood=None):
         if d.name in seen:
             raise CompileError(f"class {d.name} clashes with a built-in class", d.line, d.file)
     mod = Module(prelude + decls)
-    ir = mod.generate()
+    try:
+        ir = mod.generate()
+    except CompileError as e:
+        add_namespace_hint(e, [d.name for d in decls])
+        raise
     if hood is not None:
         hood.update(module=mod, origin=origin, user=[d.name for d in decls], builtin=[d.name for d in prelude])
     return ir
