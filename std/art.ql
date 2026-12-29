@@ -17,6 +17,7 @@ class Canvas:
     private fgs: List[int]
     private bgs: List[int]
 
+    # a blank canvas of width x height cells (at most 4 million); throws for a size under 1
     def init(self, width: int, height: int):
         if width < 1 or height < 1:
             throw new Error("Canvas: width and height must be at least 1")
@@ -32,12 +33,15 @@ class Canvas:
             self.fgs.add(-1)
             self.bgs.add(-1)
 
+    # the number of columns
     def width(self) -> int:
         return self.w
 
+    # the number of rows
     def height(self) -> int:
         return self.h
 
+    # whether (x, y) is on the canvas; drawing outside it is ignored
     def inside(self, x: int, y: int) -> bool:
         return x >= 0 and y >= 0 and x < self.w and y < self.h
 
@@ -71,11 +75,13 @@ class Canvas:
             return " "
         return Art.chr(self.cells.get(y * self.w + x))
 
+    # the foreground colour at (x, y), or -1 outside the canvas
     def colorAt(self, x: int, y: int) -> int:
         if not self.inside(x, y):
             return -1
         return self.fgs.get(y * self.w + x)
 
+    # set every cell to ch in the given colour
     def fill(self, ch: str, color: int):
         for y in range(self.h):
             for x in range(self.w):
@@ -119,6 +125,7 @@ class Canvas:
         self.line(x, y, x, y + height - 1, ch, color)
         self.line(x + width - 1, y, x + width - 1, y + height - 1, ch, color)
 
+    # a solid rectangle with its top left corner at (x, y)
     def fillRect(self, x: int, y: int, width: int, height: int, ch: str, color: int):
         for j in range(height):
             for i in range(width):
@@ -142,9 +149,11 @@ class Canvas:
     def circle(self, cx: int, cy: int, r: int, ch: str, color: int):
         self.ellipse(cx, cy, r, r, ch, color)
 
+    # a solid circle of radius r around (cx, cy)
     def fillCircle(self, cx: int, cy: int, r: int, ch: str, color: int):
         self.fillEllipse(cx, cy, r, r, ch, color)
 
+    # the outline of an ellipse with radii rx and ry around (cx, cy)
     def ellipse(self, cx: int, cy: int, rx: int, ry: int, ch: str, color: int):
         if rx < 0 or ry < 0:
             return
@@ -163,6 +172,7 @@ class Canvas:
             px = nx
             py = ny
 
+    # a solid ellipse with radii rx and ry around (cx, cy)
     def fillEllipse(self, cx: int, cy: int, rx: int, ry: int, ch: str, color: int):
         if rx < 0 or ry < 0:
             return
@@ -268,6 +278,7 @@ class SinCos:
     private s: int
     private c: int
 
+    # internal: made by Art.sinCos
     def init(self, s: int, c: int):
         self.s = s
         self.c = c
@@ -276,11 +287,13 @@ class SinCos:
     def sin(self) -> int:
         return self.s
 
+    # the cosine, times 1000
     def cos(self) -> int:
         return self.c
 
 
 class Art:
+    # a one-character string from a byte value, 1..255
     static def chr(code: int) -> str:
         s = __str_alloc(1)
         __str_set(s, 0, code)
@@ -304,6 +317,7 @@ class Art:
             d = d + 360
         return new SinCos(Art.sine(d), Art.sine(d + 90))
 
+    # internal: the sine of an angle in degrees, times 1000 (Bhaskara's approximation)
     static def sine(d: int) -> int:
         d = d % 360
         sign = 1
@@ -455,6 +469,7 @@ class Banner:
                 return j
         return 0
 
+    # the text in big block letters drawn with #, as a multi-line string
     static def render(text: str) -> str:
         return Banner.renderWith(text, "#", " ")
 

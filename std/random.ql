@@ -7,6 +7,7 @@
 class Random:
     private state: int
 
+    # a generator; the same seed always gives the same numbers
     def init(self, seed: int):
         self.state = seed * 2862933555777941757 + 3037000493
 
@@ -34,6 +35,7 @@ class Random:
     def nextFloat(self) -> float:
         return float(self.next()) / 2147483648.0
 
+    # true or false, evenly
     def nextBool(self) -> bool:
         return self.next() % 2 == 0
 

@@ -16,6 +16,7 @@ class Aes:
     private inv: List[int]
     private rounds: int
 
+    # a cipher for a 16, 24 or 32 byte key (AES-128, -192 or -256); throws for other sizes
     def init(self, key: List[int]):
         n = key.size()
         if n != 16 and n != 24 and n != 32:
@@ -59,12 +60,14 @@ class Aes:
             rk.add(rk.get(4 * (i - nk) + 3) ^ t3)
         self.rk = rk
 
+    # internal: multiply by x in GF(2^8)
     static def xtime(x: int) -> int:
         r = (x << 1) & 255
         if (x & 128) != 0:
             r = r ^ 27
         return r
 
+    # internal: multiply two bytes in GF(2^8)
     static def gmul(a: int, b: int) -> int:
         p = 0
         x = a
@@ -84,6 +87,7 @@ class Aes:
         for i in range(16):
             s.set(i, table.get(s.get(i)))
 
+    # internal: an AES round step
     static def shiftRows(s: List[int]) -> List[int]:
         t = new List[int]()
         for i in range(16):
@@ -92,6 +96,7 @@ class Aes:
             t.add(s.get(r + 4 * ((c + r) % 4)))
         return t
 
+    # internal: an AES round step
     static def invShiftRows(s: List[int]) -> List[int]:
         t = new List[int]()
         for i in range(16):
@@ -100,6 +105,7 @@ class Aes:
             t.add(s.get(r + 4 * ((c - r + 4) % 4)))
         return t
 
+    # internal: an AES round step
     static def mixColumns(s: List[int]):
         for c in range(4):
             a0 = s.get(4 * c)
@@ -111,6 +117,7 @@ class Aes:
             s.set(4 * c + 2, a0 ^ a1 ^ Aes.xtime(a2) ^ (Aes.xtime(a3) ^ a3))
             s.set(4 * c + 3, (Aes.xtime(a0) ^ a0) ^ a1 ^ a2 ^ Aes.xtime(a3))
 
+    # internal: an AES round step
     static def invMixColumns(s: List[int]):
         for c in range(4):
             a0 = s.get(4 * c)
@@ -157,6 +164,7 @@ class Aes:
         return s
 
 class Cipher:
+    # count bytes of xs starting at from, as a new list
     static def slice(xs: List[int], from: int, count: int) -> List[int]:
         out = new List[int]()
         for i in range(count):
@@ -185,6 +193,7 @@ class Cipher:
             off += 16
         return out
 
+    # undo aesCbcEncrypt with the same key and iv; throws if the padding is wrong
     static def aesCbcDecrypt(key: List[int], iv: List[int], data: List[int]) -> List[int]:
         if iv.size() != 16:
             throw new Error("aesCbcDecrypt: the iv must be 16 bytes")
@@ -239,9 +248,11 @@ class Cipher:
                     j -= 1
         return out
 
+    # internal: rotate a 32-bit word left
     static def rotl32(x: int, n: int) -> int:
         return ((x << n) | (x >>> (32 - n))) & 0xFFFFFFFF
 
+    # internal: the ChaCha20 quarter round
     static def quarter(s: List[int], a: int, b: int, c: int, d: int):
         s.set(a, (s.get(a) + s.get(b)) & 0xFFFFFFFF)
         s.set(d, Cipher.rotl32(s.get(d) ^ s.get(a), 16))
@@ -252,6 +263,7 @@ class Cipher:
         s.set(c, (s.get(c) + s.get(d)) & 0xFFFFFFFF)
         s.set(b, Cipher.rotl32(s.get(b) ^ s.get(c), 7))
 
+    # internal: four bytes as a little-endian 32-bit word
     static def littleEndian(xs: List[int], at: int) -> int:
         return xs.get(at) | (xs.get(at + 1) << 8) | (xs.get(at + 2) << 16) | (xs.get(at + 3) << 24)
 

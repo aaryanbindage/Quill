@@ -60,14 +60,17 @@ class Mem:
         Mem.checkAddress("read8", p)
         return __mem_load8(p)
 
+    # the 16-bit value at address p, unsigned
     static def read16(p: int) -> int:
         Mem.checkAddress("read16", p)
         return __mem_load16(p)
 
+    # the 32-bit value at address p, unsigned
     static def read32(p: int) -> int:
         Mem.checkAddress("read32", p)
         return __mem_load32(p)
 
+    # the 64-bit value at address p
     static def read64(p: int) -> int:
         Mem.checkAddress("read64", p)
         return __mem_load64(p)
@@ -76,9 +79,11 @@ class Mem:
     static def readI8(p: int) -> int:
         return Mem.signExtend(Mem.read8(p), 8)
 
+    # the 16-bit value at address p, signed
     static def readI16(p: int) -> int:
         return Mem.signExtend(Mem.read16(p), 16)
 
+    # the 32-bit value at address p, signed
     static def readI32(p: int) -> int:
         return Mem.signExtend(Mem.read32(p), 32)
 
@@ -87,14 +92,17 @@ class Mem:
         Mem.checkAddress("write8", p)
         __mem_store8(p, value)
 
+    # store the low 16 bits of value at address p
     static def write16(p: int, value: int):
         Mem.checkAddress("write16", p)
         __mem_store16(p, value)
 
+    # store the low 32 bits of value at address p
     static def write32(p: int, value: int):
         Mem.checkAddress("write32", p)
         __mem_store32(p, value)
 
+    # store value at address p as 64 bits
     static def write64(p: int, value: int):
         Mem.checkAddress("write64", p)
         __mem_store64(p, value)
@@ -104,6 +112,7 @@ class Mem:
         Mem.checkAddress("readFloat", p)
         return __mem_loadf64(p)
 
+    # store a float at address p as a C double (8 bytes)
     static def writeFloat(p: int, value: float):
         Mem.checkAddress("writeFloat", p)
         __mem_storef64(p, value)
@@ -113,6 +122,7 @@ class Mem:
         Mem.checkAddress("readFloat32", p)
         return __mem_loadf32(p)
 
+    # store a float at address p as a C float (4 bytes)
     static def writeFloat32(p: int, value: float):
         Mem.checkAddress("writeFloat32", p)
         __mem_storef32(p, value)
@@ -161,12 +171,15 @@ class Mem:
     static def sizeInt() -> int:
         return 8
 
+    # the size of a float (a C double) in bytes: 8
     static def sizeFloat() -> int:
         return 8
 
+    # the size of an address in bytes: 8
     static def sizeAddress() -> int:
         return 8
 
+    # a bits-wide unsigned value read as a signed number
     static def signExtend(value: int, bits: int) -> int:
         top = 1 << (bits - 1)
         if value >= top:

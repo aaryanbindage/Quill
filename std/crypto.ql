@@ -53,6 +53,7 @@ class Crypto:
             diff = diff | (a.get(i) ^ b.get(i))
         return diff == 0
 
+    # internal: a key for one purpose, derived from the main key
     static def subkey(key: List[int], label: str) -> List[int]:
         return Hash.hmacSha256(key, Text.bytes(label))
 
@@ -67,6 +68,7 @@ class Crypto:
         box.addAll(Hash.hmacSha256(Crypto.subkey(key, "quill-mac"), box))
         return box
 
+    # the bytes sealed with seal(key, ...); throws if the key is wrong or the data was changed
     static def open(key: List[int], box: List[int]) -> List[int]:
         if key.size() < 16:
             throw new Error("open: the key must be at least 16 bytes")
@@ -81,6 +83,7 @@ class Crypto:
         ct = Cipher.slice(body, 16, body.size() - 16)
         return Cipher.aesCtr(Crypto.subkey(key, "quill-enc"), iv, ct)
 
+    # the PBKDF2 iteration count encrypt and hashPassword use (20000)
     static def iterations() -> int:
         return 20000
 
@@ -98,6 +101,7 @@ class Crypto:
         out.addAll(Crypto.seal(key, Text.bytes(text)))
         return Base64.encode(out)
 
+    # the text encrypt(password, ...) made; throws for a wrong password or a changed token
     static def decrypt(password: str, token: str) -> str:
         raw = Base64.decode(token)
         if raw.size() < 5 + 16 + 48 or raw.get(0) != 1:
@@ -114,6 +118,7 @@ class Crypto:
     static def hashPassword(password: str) -> str:
         return Crypto.hashPasswordWith(password, Crypto.iterations())
 
+    # like hashPassword, with n PBKDF2 iterations (stored in the result)
     static def hashPasswordWith(password: str, n: int) -> str:
         salt = Crypto.randomBytes(16)
         return str(n) + "$" + Hex.encode(salt) + "$" + Hex.encode(Hash.pbkdf2(password, salt, n, 32))
@@ -143,6 +148,7 @@ class Crypto:
             v = v * 10 + (c - 48)
         return v
 
+    # internal: split a stored password hash at each $
     static def splitDollar(s: str) -> List[str]:
         out = new List[str]()
         start = 0
@@ -154,6 +160,7 @@ class Crypto:
         out.add(Crypto.part(s, start, n))
         return out
 
+    # internal: bytes from..to of a string
     static def part(s: str, from: int, to: int) -> str:
         bs = new List[int]()
         for i in range(from, to):

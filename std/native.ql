@@ -16,17 +16,20 @@ class Buffer:
     private addr: int
     private count: int
 
+    # size bytes of zeroed native memory; throws for a negative size
     def init(self, size: int):
         if size < 0:
             throw new Error("Buffer: the size must not be negative")
         self.addr = __native_alloc(size)
         self.count = size
 
+    # frees the memory when the last reference goes
     def deinit(self):
         if self.addr != 0:
             __native_free(self.addr)
             self.addr = 0
 
+    # a buffer holding a copy of these bytes
     static def of(bytes: List[int]) -> Buffer:
         b = new Buffer(bytes.size())
         for i in range(bytes.size()):
@@ -44,13 +47,16 @@ class Buffer:
     def address(self) -> int:
         return self.addr
 
+    # the number of bytes
     def size(self) -> int:
         return self.count
 
+    # byte i, bounds checked
     def get(self, i: int) -> int:
         self.check(i)
         return __native_peek(self.addr, i)
 
+    # set byte i (the value is cut to 0..255), bounds checked
     def set(self, i: int, value: int):
         self.check(i)
         __native_poke(self.addr, i, value & 255)
@@ -61,6 +67,7 @@ class Buffer:
         if i < 0 or i >= self.count:
             throw new Error("Buffer: index " + str(i) + " is outside 0.." + str(self.count))
 
+    # a copy of the bytes as a List[int]
     def toList(self) -> List[int]:
         out = new List[int]()
         for i in range(self.count):

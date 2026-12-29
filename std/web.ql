@@ -18,6 +18,7 @@ class Element:
     private body: str
     private empty: bool
 
+    # an element with this tag name, such as "div"
     def init(self, name: str):
         self.name = name
         self.attrs = ""
@@ -35,12 +36,15 @@ class Element:
         self.attrs = self.attrs + " " + key
         return self
 
+    # set the id attribute; returns the element so calls can be chained
     def id(self, value: str) -> Element:
         return self.attr("id", value)
 
+    # set the class attribute (class is a keyword, hence cls); chainable
     def cls(self, value: str) -> Element:
         return self.attr("class", value)
 
+    # set the style attribute; chainable
     def style(self, value: str) -> Element:
         return self.attr("style", value)
 
@@ -56,21 +60,25 @@ class Element:
         self.body = self.body + html
         return self
 
+    # append a child element; chainable
     def add(self, child: Element) -> Element:
         self.checkBody()
         self.body = self.body + child.render()
         return self
 
+    # append each child element in order; chainable
     def addAll(self, children: List[Element]) -> Element:
         for c in children:
             self.add(c)
         return self
 
+    # the element and its children as HTML text
     def render(self) -> str:
         if self.empty:
             return "<" + self.name + self.attrs + ">"
         return "<" + self.name + self.attrs + ">" + self.body + "</" + self.name + ">"
 
+    # the same as render, so print and str work
     def toString(self) -> str:
         return self.render()
 
@@ -80,11 +88,13 @@ class Element:
 
 
 class Html:
+    # text made safe to put in HTML (& < > " ' are escaped); null gives ""
     static def escape(s: str) -> str:
         if s == null:
             return ""
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 
+    # whether a tag has no closing tag and no children, like img or br
     static def isVoid(name: str) -> bool:
         voids = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]
         for v in voids:
@@ -92,36 +102,47 @@ class Html:
                 return true
         return false
 
+    # a new element with any tag name
     static def el(name: str) -> Element:
         return new Element(name)
 
+    # an empty div
     static def div() -> Element:
         return new Element("div")
 
+    # a span holding text (escaped)
     static def span(text: str) -> Element:
         return new Element("span").text(text)
 
+    # an h1 heading holding text (escaped)
     static def h1(text: str) -> Element:
         return new Element("h1").text(text)
 
+    # an h2 heading holding text (escaped)
     static def h2(text: str) -> Element:
         return new Element("h2").text(text)
 
+    # an h3 heading holding text (escaped)
     static def h3(text: str) -> Element:
         return new Element("h3").text(text)
 
+    # a paragraph holding text (escaped)
     static def p(text: str) -> Element:
         return new Element("p").text(text)
 
+    # a link to href with text (escaped)
     static def a(href: str, text: str) -> Element:
         return new Element("a").attr("href", href).text(text)
 
+    # an image with alt text for screen readers
     static def img(src: str, alt: str) -> Element:
         return new Element("img").attr("src", src).attr("alt", alt)
 
+    # a button (type=button) holding text (escaped)
     static def button(text: str) -> Element:
         return new Element("button").attr("type", "button").text(text)
 
+    # inline code holding text (escaped)
     static def code(text: str) -> Element:
         return new Element("code").text(text)
 
@@ -146,9 +167,11 @@ class Html:
             tbody.add(tr)
         return t.add(tbody)
 
+    # a <link> tag for a CSS file, as HTML text for a page's head
     static def stylesheet(href: str) -> str:
         return new Element("link").attr("rel", "stylesheet").attr("href", href).render()
 
+    # a deferred <script> tag for a JavaScript file, as HTML text
     static def script(src: str) -> str:
         return new Element("script").attr("src", src).flag("defer").render()
 
@@ -165,6 +188,7 @@ class Site:
     private paths: List[str]
     private contents: List[str]
 
+    # a site with a name (also used as the desktop app's name)
     def init(self, name: str):
         self.name = name
         self.paths = new List[str]()
@@ -184,6 +208,7 @@ class Site:
         self.paths.add(path)
         self.contents.add(content)
 
+    # the number of pages and files added so far
     def size(self) -> int:
         return self.paths.size()
 
