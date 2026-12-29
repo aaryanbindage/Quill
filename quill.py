@@ -4405,16 +4405,16 @@ def build(path, out, opt="-O1", keep_ll=False, sanitize=None, natives=None, hood
         toolchain_error("--sanitize is not available on bare metal; use --check")
     if bare:
         os.environ.setdefault("QUILL_QUIET_NATIVE", "1")   # std.bare is native by design
+    t0 = time.monotonic()
     try:
         ir = compile_file(path, natives, hood)
     except CompileError as e:
-        print(f"{e.file or path}:{e.line}: error: {e.msg}", file=sys.stderr)
+        report_compile_error(e, path)
         sys.exit(1)
-    if natives.active and not os.environ.get("QUILL_QUIET_NATIVE"):
+    if natives.active and not os.environ.get("QUILL_QUIET_NATIVE") and setting("native_note"):
         names = ", ".join(os.path.basename(m) for m in natives.modules)
-        print(f"note: native (C/C++) code is linked in via {names}. The compiler cannot check it; "
-              "a wrong declaration can crash. See docs/native.md (silence with QUILL_QUIET_NATIVE=1).",
-              file=sys.stderr)
+        note(f"native (C/C++) code is linked in via {names}. The compiler cannot check it; "
+             "a wrong declaration can crash. See docs/native.md (silence with native_note = off in .qlrc).")
     if sanitize == "thread" and sys.platform == "win32":
         print("error: ThreadSanitizer is not available on Windows (no thread checker exists for the "
               "MinGW toolchain); guard shared state with a Mutex, or run the tests on Linux or macOS",
@@ -4452,6 +4452,8 @@ def build(path, out, opt="-O1", keep_ll=False, sanitize=None, natives=None, hood
     if r.returncode:
         print("internal error: the C/C++ toolchain failed\n" + r.stderr, file=sys.stderr)
         sys.exit(2)
+    if setting("timing"):
+        note(f"compiled {os.path.basename(path)} in {time.monotonic() - t0:.2f} s")
     return r.exe if hasattr(r, "exe") else out
 
 
@@ -4508,7 +4510,277 @@ def boot(path, a, out_default=None):
     return r.returncode >> 1 if r.returncode & 1 else r.returncode
 
 
+LEARN_QUILL = "https://aaryanbindage.github.io/LearnQuill/"
+
+# Every setting a .qlrc can hold: key -> (kind, default, description). Kinds: bool, int,
+# "a|b|c" (one of), path (relative to the .qlrc's folder), str.
+SETTINGS = {
+    # the help note
+    "help_note":     ("bool", True, "end each command with a pointer to LearnQuill"),
+    "help_url":      ("str", LEARN_QUILL, "the page the help note points to"),
+    # building
+    "opt_level":     ("0|1|2|3", "1", "optimization level when -O is not given"),
+    "check":         ("bool", False, "build with the memory checker, as if --check were given"),
+    "sanitize":      ("none|address|thread", "none", "build with a sanitizer, as if --sanitize were given"),
+    "build_dir":     ("path", None, "folder `quill build` writes to when -o is not given"),
+    "keep_ll":       ("bool", False, "keep the LLVM IR (.ll) next to what `quill build` writes"),
+    "target":        ("str", None, "cross compile target for `quill build`, such as aarch64-linux-gnu"),
+    "quiet":         ("bool", False, "leave out the `built ...` line after `quill build`"),
+    "timing":        ("bool", False, "say how long compiling took"),
+    "native_note":   ("bool", True, "warn when native C/C++ code is linked in"),
+    # running
+    "clear":         ("bool", False, "clear the terminal before `quill run` starts the program"),
+    "exit_code":     ("bool", False, "say when a program run with `quill run` exits with a nonzero code"),
+    # errors
+    "color":         ("auto|always|never", "auto", "colour errors and notes (auto: only in a terminal)"),
+    "error_context": ("auto|on|off", "auto", "show the source line under a compile error (auto: only in a terminal)"),
+    "paths":         ("given|relative|absolute", "given", "how file paths in errors are written"),
+    # other commands
+    "boot_memory":   ("str", "512M", "RAM for `quill boot`'s virtual machine"),
+    "boot_gui":      ("bool", False, "`quill boot` shows the VGA screen in a window"),
+    "ts_lang":       ("ts|js", "ts", "what `quill ts` writes: TypeScript or JavaScript"),
+    "node":          ("str", "node", "the Node.js command for `quill ts --run`"),
+    "web_port":      ("int", 8000, "port for `quill web serve`"),
+    "web_open":      ("bool", False, "`quill web serve` opens the site in the browser"),
+    "offline":       ("bool", False, "package commands use only what is already downloaded"),
+}
+TRUE, FALSE = ("on", "true", "yes", "1"), ("off", "false", "no", "0")
+
+
+def qlrc_paths(start=None):
+    """Where a .qlrc can be: the current folder and each parent, then ~/.qlrc.
+    QUILL_RC names one file instead, or `none` for no settings at all."""
+    env = os.environ.get("QUILL_RC")
+    if env:
+        return [] if env.lower() == "none" else [os.path.abspath(env)]
+    d = os.path.abspath(start or os.getcwd())
+    paths = []
+    while True:
+        paths.append(os.path.join(d, ".qlrc"))
+        up = os.path.dirname(d)
+        if up == d:
+            break
+        d = up
+    return paths + [os.path.join(os.path.expanduser("~"), ".qlrc")]
+
+
+class QlrcError(Exception):
+    pass
+
+
+def parse_qlrc(path):
+    """(settings, unknown keys) from one .qlrc. Lines are `key = value`; `#` starts a comment."""
+    raw, unknown = {}, []
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            line = re.sub(r"(^|\s)#.*", "", line).strip()   # `#` after a space: URLs keep their #anchors
+            if not line:
+                continue
+            if "=" not in line:
+                raise QlrcError(f"{path}:{n}: expected `key = value`")
+            k, v = (x.strip() for x in line.split("=", 1))
+            k = k.lower().replace("-", "_")
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            if k not in SETTINGS:
+                unknown.append((n, k))
+                continue
+            raw[k] = (n, v)
+    conf = {}
+    for k, (n, v) in raw.items():
+        kind = SETTINGS[k][0]
+        where = f"{path}:{n}: {k}"
+        if kind == "bool":
+            if v.lower() not in TRUE + FALSE:
+                raise QlrcError(f"{where} must be on or off, not {v!r}")
+            conf[k] = v.lower() in TRUE
+        elif kind == "int":
+            if not v.isdigit():
+                raise QlrcError(f"{where} must be a whole number, not {v!r}")
+            conf[k] = int(v)
+        elif "|" in kind:
+            if v.lower() not in kind.split("|"):
+                raise QlrcError(f"{where} must be one of {kind.replace('|', ', ')}, not {v!r}")
+            conf[k] = v.lower()
+        elif kind == "path":
+            conf[k] = os.path.join(os.path.dirname(path), os.path.expanduser(v))
+        else:
+            conf[k] = v
+    return conf, unknown
+
+
+_QLRC = None
+
+
+def qlrc():
+    """The settings in effect: the nearest .qlrc, with every key it leaves out at its default.
+    Also returns which file that was (or None)."""
+    global _QLRC
+    if _QLRC is None:
+        conf, src = {}, None
+        for p in qlrc_paths():
+            if os.path.isfile(p):
+                try:
+                    conf, _ = parse_qlrc(p)
+                except OSError:
+                    conf = {}
+                src = p
+                break
+        _QLRC = ({k: conf.get(k, d) for k, (_, d, _h) in SETTINGS.items()}, src)
+    return _QLRC
+
+
+def setting(key):
+    return qlrc()[0][key]
+
+
+def read_qlrc(start=None):
+    """The raw settings of the nearest .qlrc (kept for tools that read it)."""
+    for p in qlrc_paths(start):
+        if os.path.isfile(p):
+            try:
+                return parse_qlrc(p)[0]
+            except (OSError, QlrcError):
+                return {}
+    return {}
+
+
+def use_color():
+    c = setting("color")
+    return c == "always" or (c == "auto" and sys.stderr.isatty() and not os.environ.get("NO_COLOR"))
+
+
+def paint(text, code):
+    return f"\033[{code}m{text}\033[0m" if use_color() else text
+
+
+def shown_path(f):
+    how = setting("paths")
+    if how == "absolute":
+        return os.path.abspath(f)
+    if how == "relative":
+        try:
+            return os.path.relpath(f)
+        except ValueError:          # another drive on Windows
+            return os.path.abspath(f)
+    return f
+
+
+def report_compile_error(e, path):
+    """Print a compile error: `file:line: error: message`, then (optionally) the source line."""
+    f = e.file or path
+    print(f"{paint(f'{shown_path(f)}:{e.line}:', '1')} {paint('error:', '1;31')} {e.msg}", file=sys.stderr)
+    ctx = setting("error_context")
+    if e.line and (ctx == "on" or (ctx == "auto" and sys.stderr.isatty())):
+        try:
+            with open(f, encoding="utf-8") as src:
+                lines = src.read().splitlines()
+            if 0 < e.line <= len(lines):
+                gutter = f"{e.line:>5} | "
+                print(paint(gutter, "2") + lines[e.line - 1].rstrip(), file=sys.stderr)
+        except OSError:
+            pass
+
+
+def note(msg):
+    print(f"{paint('note:', '1;36')} {msg}", file=sys.stderr)
+
+
+def help_note():
+    """The friendly pointer to LearnQuill at the end of a command's output. Shown only in a
+    terminal, so piped output and test runs stay clean; turn it off with `help_note = off`
+    in .qlrc, or point it elsewhere with `help_url = ...`."""
+    try:
+        if not sys.stderr.isatty() or not setting("help_note"):
+            return
+        url = setting("help_url") or LEARN_QUILL
+        dim, end = ("\033[2m", "\033[0m") if use_color() else ("", "")
+        sys.stderr.write(f"\n{dim}Need help? Learn Quill step by step at {url}{end}\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
+def cmd_config(a):
+    """`quill config`: which .qlrc is in effect and the value of every setting."""
+    if a.init:
+        path = os.path.join(os.path.expanduser("~") if a.init == "global" else os.getcwd(), ".qlrc")
+        if os.path.exists(path):
+            print(f"quill: {path} already exists", file=sys.stderr)
+            return 1
+        lines = ["# Quill settings: uncomment a line to change it. See docs/qlrc.md.", ""]
+        for k, (kind, d, h) in SETTINGS.items():
+            choices = "on or off" if kind == "bool" else kind.replace("|", ", ") if "|" in kind else \
+                "a folder" if kind == "path" else "a number" if kind == "int" else "text"
+            lines += [f"# {h} ({choices})", f"# {k} = {fmt_setting(d) if d is not None else ''}".rstrip(), ""]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        print(f"wrote {path}")
+        return 0
+    src = None
+    for p in qlrc_paths():
+        if os.path.isfile(p):
+            src = p
+            break
+    conf, unknown = parse_qlrc(src) if src else ({}, [])
+    if a.keys:
+        for k in a.keys:
+            if k not in SETTINGS:
+                print(f"quill: no setting called {k!r} (see `quill config`)", file=sys.stderr)
+                return 1
+            print(fmt_setting(conf.get(k, SETTINGS[k][1])))
+        return 0
+    print(f"settings from {src}" if src else
+          "no .qlrc found (looked in this folder, its parents and ~/.qlrc): every setting is at its default")
+    w = max(map(len, SETTINGS))
+    for k, (kind, d, h) in SETTINGS.items():
+        v = conf.get(k, d)
+        mark = "*" if k in conf else " "
+        print(f" {mark} {k:<{w}}  {fmt_setting(v):<12}  {h}")
+    print("\n * set in the .qlrc; the rest are defaults. See docs/qlrc.md.")
+    for n, k in unknown:
+        close = __import__("difflib").get_close_matches(k, SETTINGS, 1)
+        print(f"warning: {src}:{n}: unknown setting {k!r}" + (f" (did you mean {close[0]!r}?)" if close else ""),
+              file=sys.stderr)
+    return 0
+
+
+def fmt_setting(v):
+    return "on" if v is True else "off" if v is False else "-" if v is None else str(v)
+
+
+def apply_qlrc_defaults(sub):
+    """Make the .qlrc settings the defaults of the matching command-line options, so a flag
+    given on the command line still wins."""
+    c = qlrc()[0]
+    p = sub.choices
+    san = None if c["sanitize"] == "none" else c["sanitize"]
+    for name in ("run", "build", "emit", "boot", "hood"):
+        p[name].set_defaults(O=c["opt_level"])
+    for name in ("run", "build", "boot"):
+        p[name].set_defaults(check=c["check"])
+    for name in ("run", "build"):
+        p[name].set_defaults(sanitize=san)
+    p["build"].set_defaults(keep_ll=c["keep_ll"], target=c["target"])
+    p["boot"].set_defaults(memory=c["boot_memory"], gui=c["boot_gui"])
+    p["ts"].set_defaults(js=c["ts_lang"] == "js", node=c["node"])
+    web = next(x for x in p["web"]._actions if isinstance(x, argparse._SubParsersAction))
+    web.choices["serve"].set_defaults(port=c["web_port"], open=c["web_open"])
+    if c["offline"]:
+        os.environ.setdefault("QUILL_OFFLINE", "1")
+
+
 def main():
+    try:
+        _main()
+    except QlrcError as e:
+        print(f"quill: bad .qlrc: {e}", file=sys.stderr)
+        sys.exit(2)
+    finally:
+        help_note()
+
+
+def _main():
     ap = argparse.ArgumentParser(prog="quill", description="The Quill compiler and package manager")
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="command")
 
@@ -4518,14 +4790,15 @@ def main():
         sp.add_argument("-O", default="1", help="optimization level (0-3)")
         return sp
 
-    san = dict(choices=["address", "thread"], help="build with AddressSanitizer or ThreadSanitizer")
-    chk = dict(action="store_true", help="build with Quill's built-in memory checker (works everywhere, including Windows)")
+    san = dict(choices=["address", "thread", "none"], help="build with AddressSanitizer or ThreadSanitizer (none: neither)")
+    chk = dict(action=argparse.BooleanOptionalAction, default=False,
+               help="build with Quill's built-in memory checker (works everywhere, including Windows)")
     sp = compiler_cmd("run", "compile and run a program")
     sp.add_argument("--sanitize", **san)
     sp.add_argument("--check", **chk)
     sp = compiler_cmd("build", "compile to a native executable")
     sp.add_argument("-o", "--out")
-    sp.add_argument("--keep-ll", action="store_true")
+    sp.add_argument("--keep-ll", action=argparse.BooleanOptionalAction, default=False)
     sp.add_argument("--sanitize", **san)
     sp.add_argument("--check", **chk)
     sp.add_argument("--target", metavar="TRIPLE",
@@ -4536,7 +4809,7 @@ def main():
     sp.add_argument("--iso", action="store_true", help="with --target x86_64-bare: also write a bootable GRUB .iso")
     compiler_cmd("emit", "print the LLVM IR")
     sp = compiler_cmd("boot", "build the program as an x86_64 kernel and boot it in QEMU")
-    sp.add_argument("--gui", action="store_true", help="show the VGA screen in a window (default: serial console in this terminal)")
+    sp.add_argument("--gui", action=argparse.BooleanOptionalAction, default=False, help="show the VGA screen in a window (default: serial console in this terminal)")
     sp.add_argument("--memory", default="512M", help="RAM for the virtual machine (default 512M)")
     sp.add_argument("--check", **chk)
     sp.add_argument("-o", "--out", help="also keep the kernel at this path")
@@ -4571,7 +4844,17 @@ def main():
     sp = sub.add_parser("drop", help="remove a dependency")
     sp.add_argument("name")
     sub.add_parser("tree", help="show the dependency tree")
+    sp = sub.add_parser("config", help="show the .qlrc settings in effect (see docs/qlrc.md)")
+    sp.add_argument("keys", nargs="*", help="print just these settings' values")
+    sp.add_argument("--init", nargs="?", const="here", choices=["here", "global"],
+                    help="write a commented .qlrc listing every setting: here (default) or global (~/.qlrc)")
+    apply_qlrc_defaults(sub)
     a = ap.parse_args()
+    if getattr(a, "sanitize", None) == "none":
+        a.sanitize = None
+
+    if a.cmd == "config":
+        sys.exit(cmd_config(a))
 
     if a.cmd == "wrap":
         sys.exit(quillwrap.run(a))
@@ -4594,17 +4877,21 @@ def main():
             try:
                 print(compile_file(path))
             except CompileError as e:
-                print(f"{e.file or path}:{e.line}: error: {e.msg}", file=sys.stderr)
+                report_compile_error(e, path)
                 sys.exit(1)
         elif a.cmd == "build":
-            out = a.out or out_default or os.path.splitext(path)[0]
+            stem = os.path.basename(out_default) if out_default else os.path.splitext(os.path.basename(path))[0]
+            out = a.out or (os.path.join(setting("build_dir"), stem) if setting("build_dir") else None) \
+                or out_default or os.path.splitext(path)[0]
             if is_bare(a.target) and not a.out:
                 out += ".elf"
             os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
             exe = build(path, out, f"-O{a.O}", a.keep_ll, a.sanitize, check=a.check,
                         target=a.target, sysroot=a.sysroot, cc=a.cc)
-            print(f"built {os.path.relpath(exe)}" + (" (x86_64 Multiboot kernel: `quill boot`, QEMU -kernel or GRUB)"
-                                                      if is_bare(a.target) else f" for {a.target}" if a.target else ""))
+            if not setting("quiet"):
+                where = (" (x86_64 Multiboot kernel: `quill boot`, QEMU -kernel or GRUB)" if is_bare(a.target)
+                         else f" for {a.target}" if a.target else "")
+                print(f"built {os.path.relpath(exe)}{where}")
             if a.iso:
                 if not is_bare(a.target):
                     toolchain_error("--iso needs --target x86_64-bare")
@@ -4614,7 +4901,13 @@ def main():
         else:
             with tempfile.TemporaryDirectory() as d:
                 exe = build(path, os.path.join(d, "prog"), f"-O{a.O}", sanitize=a.sanitize, check=a.check)
-                sys.exit(run_child([exe]))
+                if setting("clear") and sys.stdout.isatty():
+                    sys.stdout.write("\033[2J\033[3J\033[H")
+                    sys.stdout.flush()
+                code = run_child([exe])
+                if code and setting("exit_code"):
+                    note(f"the program exited with code {code}")
+                sys.exit(code)
     except quillpkg.PackageError as e:
         print(f"quill: {e}", file=sys.stderr)
         sys.exit(1)

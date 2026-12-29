@@ -52,7 +52,7 @@ def add_parser(sub):
     p = ws.add_parser("serve", help="preview the site, rebuilding and reloading on every save")
     p.add_argument("file", nargs="?")
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--open", action="store_true", help="open the site in the browser")
+    p.add_argument("--open", action=argparse.BooleanOptionalAction, default=False, help="open the site in the browser")
     p = ws.add_parser("app", help="bundle the site as a desktop app")
     p.add_argument("file", nargs="?")
     p.add_argument("--target", choices=["mac", "windows", "linux"], default=host_target())
