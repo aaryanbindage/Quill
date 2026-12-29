@@ -4508,7 +4508,63 @@ def boot(path, a, out_default=None):
     return r.returncode >> 1 if r.returncode & 1 else r.returncode
 
 
+LEARN_QUILL = "https://aaryanbindage.github.io/LearnQuill/"
+
+
+def read_qlrc(start=None):
+    """Settings from .qlrc: the nearest one in this folder or a parent, else ~/.qlrc.
+    Lines are `key = value`; `#` starts a comment."""
+    d = os.path.abspath(start or os.getcwd())
+    paths = []
+    while True:
+        paths.append(os.path.join(d, ".qlrc"))
+        up = os.path.dirname(d)
+        if up == d:
+            break
+        d = up
+    paths.append(os.path.join(os.path.expanduser("~"), ".qlrc"))
+    for p in paths:
+        if os.path.isfile(p):
+            conf = {}
+            try:
+                with open(p, encoding="utf-8") as f:
+                    for line in f:
+                        line = line.split("#", 1)[0].strip()
+                        if "=" in line:
+                            k, v = line.split("=", 1)
+                            conf[k.strip().lower()] = v.strip().strip('"\'')
+            except OSError:
+                pass
+            return conf
+    return {}
+
+
+def help_note():
+    """The friendly pointer to LearnQuill at the end of a command's output. Shown only in a
+    terminal, so piped output and test runs stay clean; turn it off with `help_note = off`
+    in .qlrc, or point it elsewhere with `help_url = ...`."""
+    try:
+        if not sys.stderr.isatty():
+            return
+        conf = read_qlrc()
+        if conf.get("help_note", "on").lower() in ("off", "false", "no", "0"):
+            return
+        url = conf.get("help_url") or LEARN_QUILL
+        dim, end = ("\033[2m", "\033[0m") if not os.environ.get("NO_COLOR") else ("", "")
+        sys.stderr.write(f"\n{dim}Need help? Learn Quill step by step at {url}{end}\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
 def main():
+    try:
+        _main()
+    finally:
+        help_note()
+
+
+def _main():
     ap = argparse.ArgumentParser(prog="quill", description="The Quill compiler and package manager")
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="command")
 
