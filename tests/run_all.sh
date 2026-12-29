@@ -3,6 +3,8 @@
 # sanitizer report, or non-zero exit.
 cd "$(dirname "$0")/.." || exit 1
 fail=0
+# the tests expect default settings, whatever .qlrc the person running them has
+export QUILL_RC=none
 # Windows (Git Bash) has `python`, not `python3`, and no sanitizers
 if command -v python3 >/dev/null 2>&1 && python3 -c "" 2>/dev/null; then PY=python3; else PY=python; fi
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) sans="" ;; *) sans=" address thread" ;; esac

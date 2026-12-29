@@ -84,7 +84,8 @@ function compile(options = {}) {
   }
   const args = [compiler, "ts", dir, "-o", out];
   if (options.js) args.push("--js");
-  const r = spawnSync(python, args, { encoding: "utf8" });
+  // QUILL_RC=none: a personal .qlrc (say ts_lang = js) must not change what the build gets
+  const r = spawnSync(python, args, { encoding: "utf8", env: { ...process.env, QUILL_RC: "none" } });
   if (r.status === 0) return { ok: true, skipped: false, out };
   const message = ((r.stderr || "") + (r.stdout || "")).replace(/^wrote .*\n/m, "").trim() || `quill exited with ${r.status}`;
   if (options.throwOnError) {

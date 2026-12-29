@@ -1034,6 +1034,7 @@ def add_parser(sub):
     sp.add_argument("file", nargs="?", help="a .ql file, or a folder: every .ql file in it becomes one module")
     sp.add_argument("-o", "--out", help="write the module here (default: print it)")
     sp.add_argument("--js", action="store_true", help="emit JavaScript instead of TypeScript")
+    sp.add_argument("--ts", dest="js", action="store_false", help="emit TypeScript (overrides ts_lang = js in .qlrc)")
     sp.add_argument("--run", action="store_true", help="run Main.main with Node.js through the TypeScript target")
     sp.add_argument("--node", default="node", help="the Node.js command for --run (default: node)")
     return sp
