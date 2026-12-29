@@ -17,8 +17,11 @@ default; for a loose file with no manifest, the folder of the entry file). If th
 first word is a package listed in `needs`, the path is looked up inside that
 package instead, and `bring shapes` alone loads `shapes.ql` from its source folder.
 
-- Without `as`, every class goes into one shared namespace, and two modules
-  defining the same class is a compile error naming both files.
+- Without `as`, every class goes into one shared space, and two modules
+  defining the same class is a compile error naming both files. To keep a
+  module's classes apart, declare them inside a `namespace` block (see the
+  [language guide](language-guide.md#namespaces)); `use` then gives them short
+  names file by file.
 - A module is loaded once, however many files bring it. Cycles are allowed.
 - A package can only reach the packages it lists in its own `needs`.
 - A name that is both a local module and a dependency is an error, not a guess.

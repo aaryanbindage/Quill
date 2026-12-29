@@ -34,12 +34,12 @@ object QuillTokens {
     val STRINGS = TokenSet.create(STRING)
     val WHITESPACE = TokenSet.create(TokenType.WHITE_SPACE)
 
-    // the same keyword set as quill.py's KEYWORDS, plus the contextual `native`
+    // the same keyword set as quill.py's KEYWORDS, plus the contextual `native` and `namespace`
     val KEYWORDS = setOf(
         "class", "def", "static", "return", "if", "elif", "else", "while", "for", "in", "new",
         "and", "or", "xor", "not", "break", "continue", "pass", "weak", "public", "private",
         "protected", "abstract", "interface", "instanceof", "as", "try", "catch", "finally",
-        "throw", "bring", "native",
+        "throw", "bring", "native", "namespace",
     )
     val CONSTANTS = setOf("true", "false", "null")
     val SELVES = setOf("self", "super")

@@ -63,7 +63,7 @@ git repositories (versions are tags) or local folders.
 
 - [Learn Quill](docs/course/README.md): a ten-lesson course for beginners, every program checked by the test suite
 - [Language guide](docs/language-guide.md): syntax, types, classes, weak
-  references, threads, generics, `List` and `Map`, built-ins
+  references, threads, generics, namespaces and `use`, `List` and `Map`, built-ins
 - [Compiler internals](docs/internals.md): pipeline, object layout, vtables,
   reference counting, threads
 - [Modules and packages](docs/packages.md): `bring`, `quill.pkg`, version

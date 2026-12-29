@@ -597,6 +597,58 @@ status 1 instead of crashing. Concatenating a `null` string is checked the same 
 loads a package you depend on. Classes from brought files are used by their plain
 names. Details, and the package manager, are in [Modules and packages](packages.md).
 
+## Namespaces
+
+A `namespace` block groups classes under a name, so two parts of a program can
+each have a `Point` without clashing:
+
+```python
+namespace geo:
+    class Point:
+        x: float
+        y: float
+
+    namespace shapes:                 # nested: geo.shapes
+        class Circle:
+            center: Point             # inside, neighbours go by their short names
+            r: float
+
+namespace geo.solid:                  # the same as nesting solid inside geo
+    class Point:
+        x: float
+        y: float
+        z: float
+```
+
+Outside the block, a class goes by its full name: `new geo.Point(1.0, 2.0)`,
+`geo.shapes.Circle.unit()`, `List[geo.Point]`, `x instanceof geo.solid.Point`,
+`catch geo.Oops as e`. Inside, a short name is looked up in the innermost
+namespace first, then the ones around it, then at the top level. A namespace
+can be opened again, in the same file or another one, to add more classes.
+Only classes, interfaces and other namespaces go inside one.
+
+### `use`
+
+`use` lines at the top of a file give short names to things in namespaces, for that
+file only:
+
+```python
+use geo.Point                 # Point means geo.Point
+use geo.solid.Point as P3     # P3 means geo.solid.Point
+use geo.shapes as s           # s.Circle means geo.shapes.Circle
+use geo.shapes.*              # every class directly in geo.shapes
+```
+
+A short name is resolved in this order: the enclosing namespaces, then the file's
+`use` names, then the top level, then the `use x.*` namespaces. If two `.*`
+namespaces both have the name, the compiler says it is ambiguous and asks for the
+full name. `namespace` and `use` are only special at the start of a line at the
+top level, so variables may still be called `use` or `namespace`, and a variable
+may share a namespace's name.
+
+Namespaces work with `bring`. A module's namespaces are visible to the files that
+bring it, and `bring lib as x` puts them under `x` (`x.geo.Point`).
+
 ## Exceptions
 
 `throw` raises any object. `try` runs a block, and the first `catch` clause
